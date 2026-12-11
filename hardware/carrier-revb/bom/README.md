@@ -25,7 +25,7 @@ Refresh price and stock before checkout; this snapshot is not a quote.
 - `selection.json`: source of exact MPNs, DigiKey SKUs, price tiers, stock
   snapshots, descriptions and assembly cautions.
 - `pitclaw-carrier-digikey-bom.xlsx`: editable order, detailed parts and unpriced
-  assembly requirements.
+  assembly requirements. For current enclosure fasteners and USB-module support, use the [41.0 mm hardware list](../../../enclosure/slim-41p0/README.md#hardware-and-assembly). The workbook records the earlier prototype hardware.
 - `pitclaw-carrier-digikey-import.csv`: initial 27-line DigiKey import file.
 
 The CSV does not recalculate if workbook quantities are edited.

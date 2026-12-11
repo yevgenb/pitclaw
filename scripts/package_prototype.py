@@ -1,4 +1,4 @@
-"""Package freshly built firmware and the checked-in r13 archive; no CAD edits.
+"""Package freshly built firmware and the slim enclosure from the same Git revision.
 
 Run after the firmware/tests pass. The output directory must not already exist.
 This checks artifact integrity, not physical hardware qualification.
@@ -10,10 +10,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-CASE = ROOT / 'enclosure/fusion-r13'
+CASE = 'enclosure/slim-41p0'
+MOUNT = 'enclosure/grill-mount'
+CASE_ARCHIVE = 'pitclaw-enclosure-slim-41p0.zip'
 BOM = ROOT / 'hardware/carrier-revb/bom'
 
 
@@ -37,23 +40,27 @@ def main():
     if binary[:1] != b'\xe9' or version.encode() not in binary:
         raise ValueError('Firmware is not an ESP image with the source firmware version')
 
-    archive = CASE / 'pitclaw-enclosure-r13.zip'
-    manifest = json.loads((CASE / 'release-manifest.json').read_text())
-    with zipfile.ZipFile(archive) as bundle:
-        if bundle.testzip() is not None:
-            raise ValueError('Enclosure ZIP failed its CRC check')
-        if bundle.read('release-manifest.json') != (CASE / 'release-manifest.json').read_bytes():
-            raise ValueError('Enclosure archive manifest is stale')
-        for name, expected in manifest['files_sha256'].items():
-            if digest(bundle.read(name)) != expected or digest((CASE / name).read_bytes()) != expected:
-                raise ValueError(f'Enclosure file differs from its manifest: {name}')
-
-    assets = [firmware, archive, BOM / 'pitclaw-carrier-digikey-bom.xlsx',
+    assets = [firmware, BOM / 'pitclaw-carrier-digikey-bom.xlsx',
               BOM / 'pitclaw-carrier-digikey-import.csv']
     for source in assets:
         if not source.is_file() or source.stat().st_size == 0:
             raise ValueError(f'Missing or empty release asset: {source}')
-    args.output.mkdir(parents=True, exist_ok=False)
+
+    # Only committed print files, sources and guides belong in the release.
+    with TemporaryDirectory() as tmp:
+        archive = Path(tmp) / CASE_ARCHIVE
+        subprocess.run(['git', 'archive', '--format=zip', '-o', str(archive),
+                        commit, CASE, MOUNT], cwd=ROOT, check=True)
+        with zipfile.ZipFile(archive) as bundle:
+            if bundle.testzip() is not None:
+                raise ValueError('Enclosure ZIP failed its CRC check')
+            for member in bundle.infolist():
+                if not member.is_dir() and bundle.read(member) != (ROOT / member.filename).read_bytes():
+                    raise ValueError(f'Archived file differs from its source: {member.filename}')
+        args.output.mkdir(parents=True, exist_ok=False)
+        shutil.copyfile(archive, args.output / CASE_ARCHIVE)
+        if digest(archive.read_bytes()) != digest((args.output / CASE_ARCHIVE).read_bytes()):
+            raise ValueError('Enclosure ZIP copy mismatch')
     for source in assets:
         shutil.copyfile(source, args.output / source.name)
 
@@ -64,7 +71,7 @@ def main():
         f'Start with the [builder\'s guide]({base}/docs/build-guide.md), then use\n'
         f'the [wiring]({base}/docs/wiring.md), '
         f'[BOM notes]({base}/hardware/carrier-revb/bom/README.md) and\n'
-        f'[enclosure assembly guide]({base}/enclosure/fusion-r13/README.md).\n\n'
+        f'[enclosure assembly guide]({base}/{CASE}/README.md).\n\n'
         'The firmware.bin asset is for OTA on a compatible installation. For a\n'
         'first USB installation, follow the PlatformIO instructions in the guide.\n'
         'Do not upload a filesystem image; the web UI is embedded in firmware.\n'
@@ -77,7 +84,7 @@ def main():
     (args.output / 'release-manifest.json').write_text(json.dumps({
         'status': 'prototype; physical qualification incomplete',
         'source_commit': commit, 'firmware_version': version, 'web_ui_build': ui,
-        'enclosure': 'Fusion r13', 'carrier': 'Rev B-T2F0-A5807-S4',
+        'enclosure': 'Slim 41.0 mm', 'carrier': 'Rev B-T2F0-A5807-S4',
         'license_status': 'unresolved; no new license granted', 'assets': records,
     }, indent=2) + '\n')
     checksums = ''.join(f'{digest(p.read_bytes())}  {p.name}\n'

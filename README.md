@@ -1,10 +1,10 @@
 # <img src="firmware/data/favicon.svg" width="36" height="36" alt="Pit Claw logo"> Pit Claw
 
 <p align="center">
-  <img src="enclosure/fusion-r13/assembled-probe-face.png" width="820" alt="Pit Claw controller in its orange and charcoal Fusion r13 enclosure, with the touchscreen bezel and three probe inputs">
+  <img src="enclosure/slim-41p0/assembled.png" width="820" alt="Pit Claw slim enclosure with touchscreen bezel and three rounded probe cable exits">
 </p>
 
-*The current [Fusion r13 enclosure](enclosure/fusion-r13/README.md), shown as a CAD rendering.*
+*Fusion rendering of the [41.0 mm slim enclosure](enclosure/slim-41p0/README.md).*
 
 [![CI](https://github.com/yevgenb/pitclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/yevgenb/pitclaw/actions/workflows/ci.yml)
 
@@ -22,7 +22,7 @@ refines the firmware through bench checks and real cooking sessions. It is
 maintained separately; it is not an official upstream release.
 
 **Start here:** [Builder's guide](docs/build-guide.md) ·
-[Prototype downloads](https://github.com/yevgenb/pitclaw/releases/tag/prototype-2026-11-14) ·
+[November prototype downloads](https://github.com/yevgenb/pitclaw/releases/tag/prototype-2026-11-14) ·
 [The build story](docs/build-story.md) ·
 [Report your build](https://github.com/yevgenb/pitclaw/issues/new?template=build_report.yml)
 
@@ -44,7 +44,7 @@ fit check; carrier load and thermal qualification remain. See the
 
 ## Current project state
 
-As of **13 November 2026**:
+Firmware status as of **13 November 2026**. The enclosure entry records the December print.
 
 | Area | State |
 | --- | --- |
@@ -52,7 +52,7 @@ As of **13 November 2026**:
 | Touchscreen | LVGL Home, Graph, Settings, temperature editors, alarms, manual/automatic lid pauses, adjustable lid timeout, damper calibration and first-boot setup. Works without a web login or Wi-Fi. |
 | Web interface | Live temperatures, history and predictions, CSV export, shared-password authentication, lid controls, Wi-Fi log download and manual firmware OTA. Supports an Nginx path prefix. |
 | Carrier PCB | **Rev B-T2F0-A5807-S4** routed prototype. Recorded KiCad ERC, DRC, schematic parity, and unconnected-item checks pass. A reviewed bare-board fabrication package is available; physical qualification remains. |
-| Enclosure | **Fusion r13**, 104 × 86 × 44.9 mm: five complete printable parts, coupons and optional display-seat shims. The latest top corrects the reported display gap; the revised print still needs a physical fit check. |
+| Enclosure | **Slim 41.0 mm** (11 December 2026). Five printable parts, fit coupons and an optional K24 middle cross-brace mount. The PETG coupon fits the 7 mm right-angle probe elbow. |
 
 The November 13 checks passed the firmware build, **56 targeted native tests**,
 real QuickPID/controller integration tests, authentication/download checks, and
@@ -151,15 +151,13 @@ A relay selects wall power when present and USB-PD otherwise.
 | [Carrier BOM](hardware/carrier-revb/bom/README.md) | Current parts and recorded pricing |
 | [Verification](hardware/carrier-revb/verification/README.md) | Native electrical/layout checks and physical validation limits |
 | [JLCPCB prototype package](hardware/carrier-revb/fabrication/jlcpcb-2026-09-06/README.md) | Reviewed Gerber/drill archive for a small bare-board order |
-| [Fusion enclosure model](enclosure/fusion-r13/pitclaw-enclosure-r13.f3d) | Editable 104×86×44.9 mm controller case |
-| [STL package and print guide](enclosure/fusion-r13/README.md) | Top, bottom, probe fascia, display retainer, USB base, coupons, and assembly guide |
+| [Fusion enclosure model](enclosure/slim-41p0/pitclaw-slim-41p0-round-exits.f3d) | Editable 104 × 86 × 41.0 mm controller case |
+| [STL package and print guide](enclosure/slim-41p0/README.md) | Top, bottom, probe fascia, display retainer, USB base, coupons, and assembly guide |
 
 The linked fabrication records describe a prototype package. Carrier load,
 relay-transfer, thermal and module-fit qualification remain documented hardware
-work. Use the [enclosure guide](enclosure/README.md) for current r13 print files,
-the display-seat correction and the separate fan/damper assembly. Reprint only
-the revised top for the display-gap correction; follow the shim-fitting procedure
-before tightening the retainer.
+work. For the removable controller mount or the blower and damper, see the
+[printed parts index](enclosure/README.md).
 
 ## Getting started
 

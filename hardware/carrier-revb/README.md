@@ -129,8 +129,7 @@ not precise protection for the MG90S, blower, cable, connector or PCB traces.
 
 ## Reduced enclosure stack
 
-Mechanical revision r3 reduces the enclosure to 44.9 mm by lowering the carrier
-onto 5 mm posts and mounting Q1 flat. Q1 uses the custom
+The 41.0 mm enclosure seats the carrier on 5 mm posts with Q1 mounted flat. Q1 uses the custom
 `IRF5305_TO220_Horizontal_TabDown` footprint with 1.4 mm lead drills and an F.Cu
 keepout beneath its live drain tab and formed leads. Maintain a 1 mm cured
 insulating support and secure the body with side adhesive fillets for transport;
@@ -141,7 +140,7 @@ and thermal check. Exact electrical parts and nets are unchanged.
 The 16 mm overall carrier component allowance also covers the 14 mm C1,
 socketed ADC and mated JST-XH wiring. Verify complete assemblies, including wire
 turns, fit that allowance. K1 alone reserves 16.2 mm including its molded feet;
-the enclosure checks its local clearance separately without increasing case depth. See the [revised case stack](../../enclosure/fusion-r13/README.md).
+the enclosure checks its local clearance separately without increasing case depth. See the [revised case stack](../../enclosure/slim-41p0/README.md).
 
 Q1 dimensions use [Infineon's current datasheet](https://www.infineon.com/dgdl/Infineon-IRF5305-DataSheet-v01_01-EN.pdf?fileId=5546d462533600a4015355e370101993)
 (Rev 2.1, 2026-07-24): maximum 10.67 × 16.51 × 4.83 mm body.
@@ -157,20 +156,18 @@ The module occupies X = 34.34–54.66 mm and Y = 66.862–90.357 mm, with H5/H6 
 power edge. The USB-C face remains 1.143 mm beyond the module PCB, placing it
 at carrier Y = 91.5 mm: **0.5 mm inside the carrier edge**.
 
-Use the [printed USB base](../../enclosure/fusion-r13/usb-base/README.md) with
+Use the [printed USB base](../../enclosure/slim-41p0/README.md#usb-base) with
 the existing two M2 screws, four washers no larger than Ø5 mm and two nuts
 under the carrier. It replaces both 3 mm nylon spacers and the adhesive rear
 support. Its **total seat height remains 3 mm**, preserving connector and WT32
 clearances; do not add spacers beneath it. The
-[current enclosure fit prototype](../../enclosure/fusion-r13/README.md) provides
+[current enclosure fit prototype](../../enclosure/slim-41p0/README.md) provides
 flush RJ45/barrel openings and a 2 mm-deep outside USB pocket. The USB face
 is level with the pocket floor, inside a fitted 10.14 × 4.7 mm opening.
 The cable housing sits in the 20 × 10 mm exterior pocket. Internal backing
 has blind PCB/head clearances, with at least 0.943 mm of plastic locally;
 there are no exterior board/hardware cutouts. The main carrier-edge channel
-remains. Solid plastic separates the three ports. The original R13 case fit
-has been confirmed and its four printed case parts are unchanged. Fit-check
-the new base, full cable insertion and the populated carrier's slide-in path.
+remains. Solid plastic separates the three ports. Fit-check the base, full cable insertion and the populated carrier's slide-in path in the slim bottom.
 
 The board-mount holes and module body have an F.Cu/B.Cu keepout with no current
 component-courtyard collisions. Connect V+/GND to J1 with a short secured
@@ -185,9 +182,9 @@ clamps carry extraction. The wires must not carry USB insertion force.
   project.
 - `tools/build_draft.py`: schematic generator; defaults to preserving routed PCB copper.
 - `tools/export_enclosure_interface.py`: exports actual carrier mount and socket
-  coordinates to `mechanical/enclosure-interface.json` and the enclosure's
-  generated `carrier-interface.scad`.
-- [Current enclosure fit prototype](../../enclosure/fusion-r13/README.md): bottom
+  coordinates to `mechanical/enclosure-interface.json` and
+  `mechanical/carrier-interface.scad`.
+- [Current enclosure fit prototype](../../enclosure/slim-41p0/README.md): bottom
   carrier mounts, top display mounting, connector openings and fit-test gates.
 - `verification/`: native ERC/DRC plus independent pin/net, BOM and mechanical
   checks.
@@ -236,10 +233,8 @@ first-board respin risk; measuring them before ordering reduces that risk.
 5. Measure the WT32 plus MG90S 5 V startup/current transients and the actual
    blower current. Verify the shared RJ45 ground contact under combined load.
 6. Confirm antenna, enclosure, screw, rear-component, barrel-plug and USB clearances
-   using the [current enclosure fit prototype](../../enclosure/fusion-r13/README.md).
-   The user confirmed the original R13 case fits; the new printed USB base still
-   needs its physical fit check. Earlier perfboard enclosure SCAD/STLs remain
-   legacy designs and do not fit this carrier.
+   using the [current enclosure fit prototype](../../enclosure/slim-41p0/README.md).
+   Confirm the printed USB base, display stack and harness fit with the populated carrier.
 7. Validate the routed power paths against measured current, voltage drop and
    enclosed temperature. Confirm the combined fan/servo return stays within
    J2's 1.5 A/contact rating and D2 is suitable for the measured freewheel load.

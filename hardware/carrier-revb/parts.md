@@ -68,7 +68,7 @@ minimum under-body gap, adhesion and thermal behavior with the actual part.
 
 Also required: WT32; owned blue 10-pin ADS1115; Adafruit 5807 MOD1; ADC
 free-edge insulating support; insulating adhesive for Q1; one
-[printed Adafruit 5807 base](../../enclosure/fusion-r13/usb-base/README.md);
+[printed Adafruit 5807 base](../../enclosure/slim-41p0/README.md#usb-base);
 2x M2x10 provisional screws, 4x M2 washers (5mm maximum OD) and 2x M2 nuts
 under the carrier. The base replaces both 3mm nylon spacers and the adhesive
 rear module support, with a total 3mm seat height; no extra screws or inserts

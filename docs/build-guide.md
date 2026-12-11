@@ -13,10 +13,14 @@ It is still undergoing physical qualification.
 | See what changed | [Build story](build-story.md) and [fork overview](../README.md#what-this-fork-changes) |
 | Try the interfaces without hardware | [Desktop simulator](../README.md#development-and-validation) |
 | Review or build the electronics | [Carrier PCB](../hardware/carrier-revb/README.md), [BOM](../hardware/carrier-revb/bom/README.md) and [wiring](wiring.md) |
-| Print the current case | [Fusion r13 print and assembly guide](../enclosure/fusion-r13/README.md) |
+| Print the current case | [Slim 41.0 mm print and assembly guide](../enclosure/slim-41p0/README.md) |
 | Install firmware | [Build and flash](../README.md#2-build-and-flash) or the OTA steps below |
 
-## Download a matching snapshot
+## Print the 41.0 mm enclosure
+
+The [slim enclosure directory](../enclosure/slim-41p0/README.md) contains the Fusion assembly, five full parts and fit coupons. The [K24 middle cross-brace mount](../enclosure/grill-mount/README.md) is an optional accessory. Release packaging from this revision collects both into `pitclaw-enclosure-slim-41p0.zip`.
+
+## November prototype downloads
 
 The [14 November 2026 prototype release](https://github.com/yevgenb/pitclaw/releases/tag/prototype-2026-11-14)
 combines firmware **0.2.0-wifi-log.1**, web UI **6**, the **Fusion r13** enclosure
@@ -48,7 +52,7 @@ Maintainers can reproduce the asset collection from a clean checkout after
 building/testing firmware with `python3 scripts/package_prototype.py /tmp/pitclaw-preview`
 (use a new output directory). The manual **Prototype release** GitHub Actions
 workflow builds, tests and publishes a prerelease; ordinary pushes run CI only.
-Update the build story and guide for each new preview before running that workflow.
+The workflow publishes build instructions linked to the exact source commit.
 
 ## Assemble and bring up the hardware
 
@@ -61,18 +65,16 @@ Update the build story and guide for each new preview before running that workfl
    voltage, polarity, module orientation and harness continuity before connecting
    the display or actuators. Remove JP1 before powering the WT32 through its
    programming USB port.
-3. Print the enclosure coupons first, then follow the r13 guide's orientation,
-   insert, screw and display-shim instructions. The supplied shim procedure
-   accommodates the reported display gap; do not force the glass into position
-   with the retainer screws.
+3. Print the joint coupons first and check a probe elbow in the round exit.
+   Follow the [slim print guide](../enclosure/slim-41p0/README.md) for the five
+   parts, M3 × 16 closure screws, insert fit and display-shim procedure.
 4. Flash and complete the touchscreen setup. Check each probe and calibrate it,
    then verify the fan, servo endpoints and buzzer with the actual hardware.
 5. Conduct a supervised temperature-control test and record the result before
    relying on the build for a cook. Check cable routing and enclosure temperature
    in the intended mounting position.
 
-The included blower adapter is for a UDS pipe intake. A K24/Kamado intake adapter
-and a controller-to-grill mount are not included in this preview.
+The blower adapter fits a UDS pipe intake. For mounting the controller on a K24, use the [middle cross-brace saddle](../enclosure/grill-mount/README.md).
 
 ## Install or update firmware
 

@@ -2,12 +2,12 @@
 
 The active Rev B-T2F0-A5807-S4 design mounts the Adafruit 5807 HUSB238 breakout
 above the carrier at its power short end using a
-[printed base](../../../../enclosure/fusion-r13/usb-base/README.md). The base
+[printed base](../../../../enclosure/slim-41p0/README.md#usb-base). The base
 replaces both nylon spacers and the adhesive rear support while preserving the
 3 mm module seating height and existing M2 mounting hardware.
 The carrier mounts independently in the bottom shell on a 51 × 58 mm M3
 pattern; the WT32 belongs to the top assembly. See the
-[current enclosure fit prototype](../../../../enclosure/fusion-r13/README.md).
+[current enclosure fit prototype](../../../../enclosure/slim-41p0/README.md).
 
 The geometry in `interface.json` is transcribed from Adafruit's published Eagle
 board file:

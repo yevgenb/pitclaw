@@ -42,11 +42,10 @@ the MG90S, blower, RJ45 cable/contact or PCB traces.
    inrush and brownout with the actual adapter and loads.
 4. Confirm the owned ADS1115 pitch, edge offsets, insertion height, pull-ups and
    insulating support.
-5. Fit-test the new [5807 printed base](../../enclosure/fusion-r13/usb-base/README.md)
+5. Fit-test the new [5807 printed base](../../enclosure/slim-41p0/README.md#usb-base)
    with the existing M2 hardware and actual USB cable. Confirm the 3 mm total
    seat, clamp retention, output-wire path and ≤2.5 mm underside solder tails.
-   Verify screw, nut, connector and WT32 clearances. The original R13 case fit
-   is confirmed; this new base remains physically unverified.
+   Verify screw, nut, connector and WT32 clearances. Check the populated stack in the 41.0 mm case before tightening the lid.
 6. Confirm WT32 antenna and internal harness clearance in the assembled case.
 7. Complete the WT32 display/touch driver integration described in
    `docs/hardware-review.md`; temperature conversion and provisional blower defaults

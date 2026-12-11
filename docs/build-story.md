@@ -2,6 +2,8 @@
 
 14 November 2026
 
+This article describes the November prototype. For a new print, use the [41.0 mm slim enclosure and coupons](../enclosure/slim-41p0/README.md).
+
 Pit Claw started with [MrMatt57's ESP32-S3 BBQ controller](https://github.com/MrMatt57/pitclaw):
 a touchscreen, three temperature probes, PID fan/damper control and a web dashboard.
 This independently maintained fork builds on that foundation with a custom
@@ -10,7 +12,7 @@ testing and cooking on a Louisiana Grills K24 Kamado.
 
 ![Pit Claw enclosure CAD rendering](https://raw.githubusercontent.com/yevgenb/pitclaw/prototype-2026-11-14/enclosure/fusion-r13/assembled-probe-face.png)
 
-*The current enclosure is shown as a CAD rendering, not a photograph. The
+*The November enclosure is shown as a CAD rendering, not a photograph. The
 revised display seating still needs a physical print-fit check.*
 
 ## Making the controller easier to assemble
