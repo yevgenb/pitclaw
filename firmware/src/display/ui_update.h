@@ -43,6 +43,7 @@ struct WifiInfo {
     const char* ssid;   // "MyNetwork", "BBQ-Setup", or "Simulator"
     const char* ip;     // "192.168.1.42", "192.168.4.1", or "localhost"
     int rssi;           // dBm, 0 if unknown
+    bool gatewayLost;
 };
 
 // Update settings screen Wi-Fi info card with current connection details.

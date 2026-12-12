@@ -9,7 +9,9 @@ public:
     static constexpr uint32_t SaveIntervalMs = 60000;
     static constexpr const char* Path = "/wifi-events.bin";
     static constexpr const char* TemporaryPath = "/wifi-events.tmp";
-    enum Kind : uint8_t { Boot, Started, Stopped, Associated, Disconnected, GotIP, LostIP, AuthChanged };
+    // Append only: these values are stored in LittleFS.
+    enum Kind : uint8_t { Boot, Started, Stopped, Associated, Disconnected, GotIP, LostIP, AuthChanged,
+                          GatewayVerified, GatewayUnverified, GatewayLost, GatewayReconnect, GatewayRestored };
     struct Event {
         uint32_t timestamp = 0, uptimeMs = 0, boot = 0, freeHeap = 0, statusBits = 0;
         uint8_t ip[4] = {}, gateway[4] = {};
@@ -52,8 +54,9 @@ public:
     }
     static const char* name(uint8_t kind) {
         static const char* names[] = {"boot", "station_started", "station_stopped", "associated",
-            "disconnected", "got_ip", "lost_ip", "authentication_changed"};
-        return kind <= AuthChanged ? names[kind] : "unknown";
+            "disconnected", "got_ip", "lost_ip", "authentication_changed",
+            "gateway_verified", "gateway_unverified", "gateway_lost", "gateway_reconnect", "gateway_restored"};
+        return kind <= GatewayRestored ? names[kind] : "unknown";
     }
     template<class FileSystem> bool load(FileSystem& fs) {
         if (!fs.exists(Path)) return false;
@@ -67,7 +70,7 @@ public:
             image.count > Capacity || image.next >= Capacity ||
             (image.count < Capacity && image.next != image.count)) return false;
         for (unsigned i = 0; i < image.count; ++i)
-            if (chronological(image, i).kind > AuthChanged) return false;
+            if (chronological(image, i).kind > GatewayRestored) return false;
         std::lock_guard<std::mutex> lock(_mutex);
         _image = image;
         _generation = _savedGeneration = 0;

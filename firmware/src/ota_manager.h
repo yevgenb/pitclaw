@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include <atomic>
 
 #ifndef NATIVE_BUILD
 #include <ESPAsyncWebServer.h>
@@ -29,6 +30,6 @@ public:
     uint8_t getProgress() const;
 
 private:
-    bool     _updating;
+    std::atomic<bool> _updating;
     uint8_t  _progress;
 };

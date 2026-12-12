@@ -412,7 +412,7 @@ void loop() {
     unsigned long now = millis();
 
     // Service provisioning in every boot phase; never let two servers bind port 80.
-    wifiManager.update();
+    wifiManager.update(otaManager.isUpdating());
     webServer.setEnabled(!wifiManager.isAPMode());
     // Service delayed OTA reboot during splash/setup as well as normal operation.
     otaManager.update();
@@ -483,7 +483,7 @@ void loop() {
                 String ssid = wifiManager.getSSID();
                 String ip = wifiManager.getIPAddress();
                 ui_wizard_update_wifi({wifiManager.isConnected(), wifiManager.isAPMode(),
-                                       ssid.c_str(), ip.c_str(), wifiManager.getRSSI()});
+                                       ssid.c_str(), ip.c_str(), wifiManager.getRSSI(), wifiManager.gatewayLost()});
                 ui_wizard_update_probes(
                     tempManager.getPitTemp(),
                     tempManager.getMeat1Temp(),
@@ -658,7 +658,7 @@ void loop() {
         }
 
         // WiFi status
-        ui_update_wifi(wifiManager.isConnected() || wifiManager.isAPMode());
+        ui_update_wifi((wifiManager.isConnected() && !wifiManager.gatewayLost()) || wifiManager.isAPMode());
 
         // WiFi info on settings screen
         {
@@ -671,6 +671,7 @@ void loop() {
             winfo.ssid = ssidStr.c_str();
             winfo.ip = ipStr.c_str();
             winfo.rssi = wifiManager.getRSSI();
+            winfo.gatewayLost = wifiManager.gatewayLost();
             ui_update_wifi_info(winfo);
         }
 

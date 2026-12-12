@@ -44,11 +44,11 @@ fit check; carrier load and thermal qualification remain. See the
 
 ## Current project state
 
-Firmware status as of **13 November 2026**. Enclosure updated **12 December 2026**.
+Firmware status as of **23 November 2026**. Enclosure updated **12 December 2026**.
 
 | Area | State |
 | --- | --- |
-| Firmware | Device build **0.2.0-wifi-log.1**, web UI build **6**. Installed through OTA; version, login, live updates and saved Wi-Fi diagnostics verified after restart. |
+| Firmware | **0.2.0-gateway.1**, web UI build **7**. Adds gateway loss detection and automatic station reconnect. |
 | Touchscreen | LVGL Home, Graph, Settings, temperature editors, alarms, manual/automatic lid pauses, adjustable lid timeout, damper calibration and first-boot setup. Works without a web login or Wi-Fi. |
 | Web interface | Live temperatures, history and predictions, CSV export, shared-password authentication, lid controls, Wi-Fi log download and manual firmware OTA. Supports an Nginx path prefix. |
 | Carrier PCB | **Rev B-T2F0-A5807-S4** routed prototype. Recorded KiCad ERC, DRC, schematic parity, and unconnected-item checks pass. A reviewed bare-board fabrication package is available; physical qualification remains. |
@@ -99,9 +99,9 @@ The image above is a native 480×320 LVGL render with example readings.
   estimated meat completion times. Download before starting a new session.
 - **Configuration:** persistent probe/touch calibration, damper endpoints, fan
   mode, web authentication and Wi-Fi reconnect.
-- **Wi-Fi diagnostics:** 32 recent connection/IP events, saved across restarts
-  with rate-limited writes. Download under **Settings → Diagnostics**. This records
-  events; it does not actively test router reachability.
+- **Wi-Fi recovery:** after a router has answered a ping, three consecutive misses
+  trigger a Wi-Fi reconnect. Settings shows **Router unreachable** during the
+  outage. Download the last 32 Wi-Fi and gateway events under **Settings → Diagnostics**.
 
 ## Web interface
 

@@ -230,7 +230,10 @@ static const char* rssi_quality(int rssi) {
 
 void ui_update_wifi_info(const WifiInfo& info) {
     if (lbl_wifi_status) {
-        if (info.connected) {
+        if (info.gatewayLost) {
+            lv_label_set_text(lbl_wifi_status, "Router unreachable");
+            lv_obj_set_style_text_color(lbl_wifi_status, COLOR_ORANGE, 0);
+        } else if (info.connected) {
             lv_label_set_text(lbl_wifi_status, "Connected");
             lv_obj_set_style_text_color(lbl_wifi_status, COLOR_GREEN, 0);
         } else if (info.apMode) {

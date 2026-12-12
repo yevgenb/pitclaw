@@ -6,7 +6,8 @@
 inline void wifiEventLogToJson(JsonDocument& doc, const WifiEventLog::Image& image,
                               bool pending, bool saved, bool storageAvailable) {
     doc["schema"] = 1;
-    doc["capacity"] = WifiEventLog::Capacity;
+    // Pass a value so pre-C++17 builds don't need storage for the constexpr member.
+    doc["capacity"] = static_cast<unsigned>(WifiEventLog::Capacity);
     doc["recordBytes"] = sizeof(WifiEventLog::Event);
     doc["snapshotBytes"] = sizeof(WifiEventLog::Image);
     doc["minSaveIntervalSeconds"] = WifiEventLog::SaveIntervalMs / 1000;

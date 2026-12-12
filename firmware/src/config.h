@@ -126,6 +126,6 @@ constexpr bool isValidLidTimeoutSeconds(unsigned seconds) {
 #define AP_SSID             "BBQ-Setup"
 #define AP_PASSWORD         "bbqsetup"
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION    "0.2.0-wifi-log.1"
+#define FIRMWARE_VERSION    "0.2.0-gateway.1"
 #endif
 #define WEB_UI_BUILD        "7"

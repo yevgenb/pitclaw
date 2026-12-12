@@ -404,6 +404,9 @@ void ui_wizard_update_wifi(const WifiInfo& info) {
                  "Join " AP_SSID "\nPassword: " AP_PASSWORD "\n\n"
                  "Stay connected if your phone\nsays \"No Internet\".\n"
                  "Open http://%s", info.ip ? info.ip : "192.168.4.1");
+    } else if (info.gatewayLost) {
+        title = "Router unreachable";
+        snprintf(instructions, sizeof(instructions), "Checking the connection to your router...");
     } else if (info.connected) {
         title = "Wi-Fi Connected";
         snprintf(qrData, sizeof(qrData), "http://%s", info.ip ? info.ip : "bbq.local");

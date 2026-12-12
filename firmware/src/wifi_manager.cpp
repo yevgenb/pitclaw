@@ -5,6 +5,7 @@
 #include <LittleFS.h>
 #include <ctime>
 #include <esp_system.h>
+#include <ping/ping_sock.h>
 
 static void startNetworkTime() {
     // Keep the device clock in UTC; web clients format it in their local zone.
@@ -16,7 +17,6 @@ static void startNetworkTime() {
 WifiManager::WifiManager()
     : _apMode(false)
     , _connected(false)
-    , _reconnectAttempts(0)
     , _bootFailCount(0)
     , _lastReconnectMs(0)
     , _reconnectIntervalMs(RECONNECT_BASE_MS)
@@ -33,6 +33,10 @@ void WifiManager::begin(const char* ssid, const char* password) {
         _logStarted = true;
         recordNetworkEvent(WifiEventLog::Boot, uint8_t(esp_reset_reason()));
         WiFi.onEvent([this](WiFiEvent_t event, WiFiEventInfo_t info) {
+            // A late reply/timeout from an earlier association must be discarded.
+            if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED || event == ARDUINO_EVENT_WIFI_STA_STOP ||
+                event == ARDUINO_EVENT_WIFI_STA_GOT_IP || event == ARDUINO_EVENT_WIFI_STA_LOST_IP)
+                ++_linkGeneration;
             switch (event) {
                 case ARDUINO_EVENT_WIFI_STA_START: recordNetworkEvent(WifiEventLog::Started); break;
                 case ARDUINO_EVENT_WIFI_STA_STOP: recordNetworkEvent(WifiEventLog::Stopped); break;
@@ -131,10 +135,11 @@ void WifiManager::begin(const char* ssid, const char* password) {
 #endif
 }
 
-void WifiManager::update() {
+void WifiManager::update(bool otaInProgress) {
 #ifndef NATIVE_BUILD
     unsigned long now = millis();
     if (_logStorageAvailable) _eventLog.persist(LittleFS, now);
+    if (_manuallyDisconnected) return;
 
     // If we are in AP mode, let WiFiManager handle portal clients.
     // WiFiManager's process() services the captive portal in non-blocking mode.
@@ -148,7 +153,6 @@ void WifiManager::update() {
             if (_wifiManager.getConfigPortalActive()) _wifiManager.stopConfigPortal();
             _apMode = false;
             _connected = true;
-            _reconnectAttempts = 0;
             _reconnectIntervalMs = RECONNECT_BASE_MS;
             Serial.printf("[WIFI] Connected via portal! IP: %s\n",
                           WiFi.localIP().toString().c_str());
@@ -169,7 +173,6 @@ void WifiManager::update() {
     if (currentlyConnected && !_connected) {
         // Just reconnected
         _connected = true;
-        _reconnectAttempts = 0;
         _reconnectIntervalMs = RECONNECT_BASE_MS;
         startNetworkTime();
         Serial.printf("[WIFI] Reconnected! IP: %s, RSSI: %d dBm\n",
@@ -185,7 +188,10 @@ void WifiManager::update() {
     }
 
     // If disconnected, attempt reconnect with exponential backoff
-    if (!_connected) {
+    if (_connected) {
+        checkGateway(now, otaInProgress);
+    } else {
+        _misses = 0;
         attemptReconnect();
     }
 #endif
@@ -239,6 +245,91 @@ int WifiManager::getRSSI() const {
 }
 
 #ifndef NATIVE_BUILD
+void WifiManager::resetGateway() {
+    ++_linkGeneration;
+    _gatewayAddress = 0;
+    _gatewayState = GatewayState::Unknown;
+    _misses = 0;
+    _cooldown = false;
+}
+
+void WifiManager::checkGateway(uint32_t now, bool otaInProgress) {
+    constexpr uint8_t missLimit = 3;
+    constexpr uint32_t retryCooldownMs = 5 * 60 * 1000;
+    const uint32_t gateway = WiFi.gatewayIP();
+    const uint32_t generation = _linkGeneration.load();
+    const Probe result = _probe.load();
+    if (result == Probe::Pending) return;
+    const bool sameLink = _gatewayAddress == gateway && _probeGeneration == generation;
+    if (!sameLink) _misses = 0;
+    if (_gatewayAddress != gateway && gateway) {
+        _gatewayState = GatewayState::Unknown;
+        _cooldown = false;
+        _gatewayAddress = gateway;
+    }
+    if (_cooldown && uint32_t(now - _lastGatewayReconnect) >= retryCooldownMs)
+        _cooldown = false;
+    if (!gateway || !uint32_t(WiFi.localIP())) {
+        _probe.store(Probe::Idle);
+        _misses = 0;
+        return;
+    }
+    if (sameLink && result == Probe::Reply) {
+        if (_gatewayState != GatewayState::Reachable)
+            recordNetworkEvent(gatewayLost() ? WifiEventLog::GatewayRestored : WifiEventLog::GatewayVerified);
+        _gatewayState = GatewayState::Reachable;
+        _misses = 0;
+    } else if (sameLink && result == Probe::Miss && _misses < missLimit) {
+        if (++_misses == missLimit) {
+            if (_gatewayState == GatewayState::Reachable) {
+                _gatewayState = GatewayState::Lost;
+                recordNetworkEvent(WifiEventLog::GatewayLost);
+            } else if (_gatewayState == GatewayState::Unknown) {
+                _gatewayState = GatewayState::Unverified;
+                recordNetworkEvent(WifiEventLog::GatewayUnverified);
+            }
+        }
+    }
+    _probe.store(Probe::Idle);
+    if (result == Probe::Miss && gatewayLost() && _misses >= missLimit && !_cooldown && !otaInProgress) {
+        recordNetworkEvent(WifiEventLog::GatewayReconnect);
+        _lastGatewayReconnect = _lastReconnectMs = now;
+        _cooldown = true;
+        _misses = 0;
+        _connected = false;
+        WiFi.reconnect();
+        return;
+    }
+    startGatewayProbe(gateway, generation);
+}
+
+void WifiManager::startGatewayProbe(uint32_t gateway, uint32_t generation) {
+    // One echo in the SDK's ping task. The control loop never waits for a reply.
+    esp_ping_config_t config = ESP_PING_DEFAULT_CONFIG();
+    config.count = 1;
+    config.interval_ms = 0;
+    config.timeout_ms = 1000;
+    ip_addr_set_ip4_u32_val(config.target_addr, gateway);
+    esp_ping_callbacks_t callbacks{};
+    callbacks.cb_args = this;
+    callbacks.on_ping_end = [](esp_ping_handle_t session, void* context) {
+        uint32_t replies = 0;
+        const auto status = esp_ping_get_profile(session, ESP_PING_PROF_REPLY, &replies, sizeof(replies));
+        esp_ping_delete_session(session);
+        Probe result = Probe::Idle;
+        if (status == ESP_OK) result = replies ? Probe::Reply : Probe::Miss;
+        static_cast<WifiManager*>(context)->_probe.store(result);
+    };
+    esp_ping_handle_t session{};
+    if (esp_ping_new_session(&config, &callbacks, &session) != ESP_OK) return;
+    _probeGeneration = generation;
+    _probe.store(Probe::Pending);
+    if (esp_ping_start(session) != ESP_OK) {
+        esp_ping_delete_session(session);
+        _probe.store(Probe::Idle);
+    }
+}
+
 void WifiManager::recordNetworkEvent(uint8_t kind, uint8_t reason) {
     WifiEventLog::Event event;
     event.kind = kind;
@@ -269,7 +360,8 @@ void WifiManager::disconnect() {
     Serial.println("[WIFI] Manual disconnect requested.");
     _connected = false;
     _apMode = false;
-    _reconnectAttempts = MAX_RECONNECT_ATTEMPTS; // Prevent auto-reconnect
+    _manuallyDisconnected = true;
+    resetGateway();
     WiFi.disconnect(true);
 #endif
 }
@@ -277,7 +369,8 @@ void WifiManager::disconnect() {
 void WifiManager::reconnect() {
 #ifndef NATIVE_BUILD
     Serial.println("[WIFI] Manual reconnect requested.");
-    _reconnectAttempts = 0;
+    _manuallyDisconnected = false;
+    resetGateway();
     _reconnectIntervalMs = RECONNECT_BASE_MS;
     _connected = false;
 
@@ -296,6 +389,8 @@ void WifiManager::startAP() {
 
     _apMode = true;
     _connected = false;
+    _manuallyDisconnected = false;
+    resetGateway();
 
     // Stop any existing connection
     WiFi.disconnect(true);
@@ -338,15 +433,7 @@ void WifiManager::attemptReconnect() {
     }
     _lastReconnectMs = now;
 
-    if (_reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-        Serial.println("[WIFI] Max reconnect attempts reached, switching to AP mode.");
-        startAP();
-        return;
-    }
-
-    _reconnectAttempts++;
-    Serial.printf("[WIFI] Reconnect attempt %d/%d (backoff: %lu ms)...\n",
-                  _reconnectAttempts, MAX_RECONNECT_ATTEMPTS, _reconnectIntervalMs);
+    Serial.printf("[WIFI] Reconnecting (backoff: %lu ms)...\n", _reconnectIntervalMs);
 
     WiFi.reconnect();
 

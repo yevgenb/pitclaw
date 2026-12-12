@@ -7,6 +7,8 @@ constexpr int WL_CONNECTED = 3;
 struct FakeAddress {
     uint8_t bytes[4] = {192,168,4,1};
     uint8_t operator[](unsigned i) const { return bytes[i]; }
+    operator uint32_t() const { return uint32_t(bytes[0]) | (uint32_t(bytes[1]) << 8) |
+        (uint32_t(bytes[2]) << 16) | (uint32_t(bytes[3]) << 24); }
     String toString() const { char text[16]; snprintf(text,sizeof(text),"%u.%u.%u.%u",bytes[0],bytes[1],bytes[2],bytes[3]); return text; }
 };
 enum WiFiEvent_t { ARDUINO_EVENT_WIFI_STA_START, ARDUINO_EVENT_WIFI_STA_STOP,
@@ -22,6 +24,7 @@ struct FakeWiFi {
     int currentMode = 0;
     unsigned statusBits = 0;
     int8_t signal = -40;
+    FakeAddress gateway;
     std::function<void(WiFiEvent_t, WiFiEventInfo_t)> callback;
     void onEvent(std::function<void(WiFiEvent_t, WiFiEventInfo_t)> handler) { callback = handler; }
     void emit(WiFiEvent_t event, uint8_t reason = 0) {
@@ -41,7 +44,7 @@ struct FakeWiFi {
     void reconnect() { if (currentMode & WIFI_STA) begin(); }
     FakeAddress localIP() const { return {}; }
     FakeAddress softAPIP() const { return {}; }
-    FakeAddress gatewayIP() const { return {}; }
+    FakeAddress gatewayIP() const { return gateway; }
     String SSID() const { return "test-network"; }
     int RSSI() const { return connected ? signal : 0; }
 };

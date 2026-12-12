@@ -497,7 +497,7 @@ int main(int argc, char* argv[]) {
                 // WiFi (simulated as connected in simulator)
                 ui_update_wifi(true);
                 {
-                    WifiInfo winfo;
+                    WifiInfo winfo{};
                     winfo.connected = true;
                     winfo.apMode = false;
                     winfo.ssid = "Simulator";

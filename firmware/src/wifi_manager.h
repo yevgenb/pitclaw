@@ -24,10 +24,12 @@ public:
     void begin(const char* ssid = nullptr, const char* password = nullptr);
 
     /// Monitor connection health and reconnect if needed. Call every loop().
-    void update();
+    void update(bool otaInProgress = false);
 
     /// Whether the device is connected to a Wi-Fi network (STA mode).
     bool isConnected() const;
+
+    bool gatewayLost() const { return _gatewayState == GatewayState::Lost; }
 
     /// Whether the device is running its own AP (setup mode).
     bool isAPMode() const;
@@ -72,14 +74,13 @@ private:
 
     bool          _apMode;              // Currently in AP mode?
     bool          _connected;           // STA connected?
-    uint8_t       _reconnectAttempts;   // Current reconnect attempts
+    bool          _manuallyDisconnected = false;
     uint8_t       _bootFailCount;       // Boot-time connection failures
     unsigned long _lastReconnectMs;     // Last reconnect attempt timestamp
     unsigned long _reconnectIntervalMs; // Current backoff interval
     bool          _mdnsStarted;         // mDNS registered?
 
     static const uint8_t  MAX_BOOT_FAILURES    = 3;
-    static const uint8_t  MAX_RECONNECT_ATTEMPTS = 20;
     static const unsigned long RECONNECT_BASE_MS = 5000;
     static const unsigned long RECONNECT_MAX_MS  = 60000;
     static const unsigned long CONNECTION_CHECK_MS = 10000;
@@ -90,7 +91,20 @@ private:
     bool _logStorageAvailable = false, _logStarted = false;
     mutable std::atomic<int8_t> _lastSignal{0};
 
+    enum class GatewayState { Unknown, Unverified, Reachable, Lost };
+    GatewayState _gatewayState = GatewayState::Unknown;
+
 #ifndef NATIVE_BUILD
+    void checkGateway(uint32_t now, bool otaInProgress);
+    void startGatewayProbe(uint32_t gateway, uint32_t generation);
+    void resetGateway();
+    enum class Probe { Idle, Pending, Reply, Miss };
+    std::atomic<Probe> _probe{Probe::Idle};
+    std::atomic<uint32_t> _linkGeneration{0};
+    uint32_t _probeGeneration = 0, _gatewayAddress = 0;
+    uint8_t _misses = 0;
+    bool _cooldown = false;
+    uint32_t _lastGatewayReconnect = 0;
     void recordNetworkEvent(uint8_t kind, uint8_t reason = 0);
     WiFiManager   _wifiManager;
 #endif

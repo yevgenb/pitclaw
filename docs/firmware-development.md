@@ -92,7 +92,7 @@ In the web dashboard, open **Settings → Diagnostics → Download Wi-Fi log**.
 The `api/wifi-log` endpoint, relative to the installation root, uses the dashboard's existing access policy
 and is excluded from service-worker caching. It records station start/stop,
 association, disconnection reason codes, IP acquisition/loss, and authentication
-changes. Each event includes boot number, UTC time when synchronized, uptime,
+changes, gateway checks and recovery attempts. Each event includes boot number, UTC time when synchronized, uptime,
 signal strength (the last known value after a disconnect), IP/gateway, driver
 status flags and free heap. Passwords and SSIDs are not recorded.
 
@@ -102,8 +102,26 @@ metadata adds a few blocks, but log files never grow. Only changed logs are save
 at most once per minute, including during event storms or write failures. A
 power loss can discard the newest buffered entries; the last committed snapshot
 survives restart and OTA. Factory reset clears it. Wi-Fi callbacks only add RAM
-records; filesystem work runs outside the callback. This is event recording,
-not a router reachability check or a change to PID/network recovery behavior.
+records. The main loop handles filesystem writes.
+
+While connected with an IPv4 address and default gateway, the controller sends
+one ICMP echo to that gateway about every 10 seconds. The ESP32 ping task
+waits up to one second for the reply while the control loop continues.
+
+| Event | Meaning |
+| --- | --- |
+| `gateway_verified` | The gateway answered and automatic gateway recovery is armed. |
+| `gateway_unverified` | The first three checks received no reply. Checks continue. Routers that filter all pings can still serve the dashboard. |
+| `gateway_lost` | Three consecutive checks missed after an earlier reply. Settings shows **Router unreachable**. |
+| `gateway_reconnect` | The controller requested a station reconnect with its saved credentials. Further gateway-triggered attempts have a five-minute cooldown. Active OTA uploads defer this action. |
+| `gateway_restored` | The gateway answered again after a confirmed loss. |
+
+If the station loses its Wi-Fi association, it retries with increasing delays
+up to one minute until the router returns. Manual Disconnect leaves the radio
+off until the user reconnects or opens setup. Provisioning uses its usual
+portal. A gateway reply confirms connectivity between the ESP32 and the router
+at the time of that check. The web dashboard and other clients can have their
+own connectivity problems.
 
 ## Architecture
 
