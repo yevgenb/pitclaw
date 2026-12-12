@@ -2,7 +2,8 @@
 
 | Assembly | Files and instructions |
 | --- | --- |
-| Controller enclosure | [Slim 41.0 mm Fusion model, five print files, fit coupons and hardware](slim-41p0/README.md) |
+| Controller enclosure | [Slim 41.0 mm Fusion model, five print files and hardware](slim-41p0/README.md) |
+| Probe fascia | [Support-free PETG settings and toolpaths](slim-41p0/README.md#printing-the-fascia-without-supports) · [Small test coupon](slim-41p0/coupons/joint-fascia-41p0-support-free.stl) |
 | Removable controller mount | [K24 middle cross-brace saddle, clamp jaw and slide plate](grill-mount/README.md) |
 | Blower and damper | [UDS housing and pipe adapter](#separate-blower-and-damper-assembly) |
 

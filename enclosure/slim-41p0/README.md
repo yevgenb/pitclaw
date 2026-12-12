@@ -1,28 +1,40 @@
 # Pit Claw slim 41.0 mm enclosure
 
-The assembled case measures **104 × 86 × 41.0 mm** at the shell. The bottom meets the top at 25.0 mm. The removable 24.8 mm fascia has a reinforced probe pocket and three rounded exits in its lower lip. Each 9 mm opening gives a centered 7 mm molded probe elbow 1 mm of clearance per side. The PETG fascia coupon fit the tested elbow. Check all three leads together on the complete case.
+The assembled case measures **104 × 86 × 41.0 mm** at the shell. The bottom meets the top at 25.0 mm. The removable 24.8 mm fascia has one shared opening below the three probe jacks. The opening is 43 mm wide at the throat and 6.8 mm deep from the outside face, with R4.5 ends. The 7 mm right-angle elbows exit toward the ground.
+
+**Upgrading an existing 41.0 mm case?** Reprint only the [support-free fascia](probe-fascia-24p8-support-free.stl). Start with the [small joint coupon](coupons/joint-fascia-41p0-support-free.stl) to check the bridge and tapered rail in your PETG.
 
 ![Assembled slim enclosure in Fusion](assembled.png)
 
 ## What to print
 
-Print one of each part at 100% in millimeters. For PETG, start with a 0.4 mm nozzle, 0.20 mm layers, four walls and five top and bottom layers. Use the same profile for the coupons and parts, except for the thin shims. Inspect the probe pocket and guide channels in the slicer before printing.
+Print one of each part at 100% in millimeters. For PETG, start with a 0.4 mm nozzle, 0.20 mm layers, four walls and five top and bottom layers. Use the same profile for the coupons and parts, except for the thin shims. For the fascia and both fascia coupons, turn supports off and leave the flat inside face on the bed.
 
 | Part | Bed orientation |
 | --- | --- |
 | [Bottom shell, 25.0 mm](carrier-bottom-25p0-print.stl) | Outside floor down |
-| [Probe fascia, 24.8 mm](probe-fascia-24p8-round-exits-print.stl) | Outside probe face down |
+| [Probe fascia, 24.8 mm](probe-fascia-24p8-support-free.stl) | Flat inside face down, probe recess up, supports off |
 | [Slim top bezel](carrier-top-print.stl) | Display face down |
 | [Display retainer](carrier-retainer.stl) | Flat |
 | [USB base](adafruit5807-base.stl) | Flat floor down |
 
-If you already printed the slim top, retainer and USB base, print just the **25.0 mm bottom shell and 24.8 mm round-exit fascia**. The [editable Fusion assembly](pitclaw-slim-41p0-round-exits.f3d) contains the matched parts.
+The [editable Fusion assembly](pitclaw-slim-41p0-shared-exit.f3d) contains the matched parts.
+
+## Printing the fascia without supports
+
+The flat inside face forms one continuous first layer around all three jack holes. The rails gradually widen as they rise, and a 45° bevel supports the upper rim.
+
+The Bambu Studio check used PETG, a 0.4 mm nozzle, 0.20 mm first and subsequent layers, four Arachne walls, 20% infill and a bridge speed of 25 mm/s. The fascia and both fascia coupons sliced with zero support material. At layer 44 (8.8 mm), the slicer spans each 12.6 mm lid-tab pocket with straight lines. Inspect the printed coupon for sag that could obstruct the lid tab.
+
+![Fascia toolpaths on the bed and at the two lid-tab bridges](fascia-support-free.png)
 
 ## Coupons
 
-1. Print the [joint bottom](coupons/joint-bottom-41p0.stl), [fascia](coupons/joint-fascia-41p0-round-exits.stl) and [top](coupons/joint-top-41p0.stl) in their full-part orientations. Slide the fascia to its stops, seat the top by hand and test an actual probe with the elbow facing down. For a closure test use the tall post, one short M3 insert and an M3 × 16 screw.
-2. Use the [power-end section](coupons/power-end-41p0.stl) to test the RJ45, barrel and USB plugs. The [insert coupon](coupons/insert-coupon.stl) tests the heat-set pilot and the [mount coupon](coupons/mount-coupon.stl) checks accessory screw reach.
-3. The fascia guides allow 0.30 mm at the outer side, 0.40 mm above the guide and 0.30 mm underneath between the two seating lands. The fascia-to-shell seam has a nominal 0.20 mm gap.
+1. **Rail and lid fit.** Print the [joint bottom](coupons/joint-bottom-41p0.stl), [small fascia section](coupons/joint-fascia-41p0-support-free.stl) and [top](coupons/joint-top-41p0.stl) in their supplied orientations. Slide the fascia to its stop and seat the lid tab by hand. For a closure test use the tall post, one short M3 insert and an M3 × 16 screw.
+2. **Cable clearance.** The [full-width probe coupon](coupons/probe-exit-full-width-41p0.stl) reproduces the lower 17.5 mm of the fascia, including all three jack holes and the shared opening. Seat it over the jacks and check that all three plugs seat fully with their cables hanging down.
+3. **Power and fasteners.** Use the [power-end section](coupons/power-end-41p0.stl) to test the RJ45, barrel and USB plugs. The [insert coupon](coupons/insert-coupon.stl) tests the heat-set pilot and the [mount coupon](coupons/mount-coupon.stl) checks accessory screw reach.
+
+The full-width section of each guide allows 0.30 mm at the outer side and 0.40 mm above the sloped surface. The rear taper reduces the contact area on the inner land. Check that both rails sit level on the two lands with 0.30 mm of relief between them. The fascia-to-shell seam has a nominal 0.20 mm gap.
 
 ## Hardware and assembly
 

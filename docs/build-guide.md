@@ -18,7 +18,9 @@ It is still undergoing physical qualification.
 
 ## Print the 41.0 mm enclosure
 
-The [slim enclosure directory](../enclosure/slim-41p0/README.md) contains the Fusion assembly, five full parts and fit coupons. The [K24 middle cross-brace mount](../enclosure/grill-mount/README.md) is an optional accessory. Release packaging from this revision collects both into `pitclaw-enclosure-slim-41p0.zip`.
+Use the [slim enclosure guide](../enclosure/slim-41p0/README.md) for the Fusion assembly, five printable parts and fit coupons. If you already have the 41.0 mm case, only the [probe fascia](../enclosure/slim-41p0/probe-fascia-24p8-support-free.stl) needs reprinting. Place its flat inside face on the bed, with the probe recess facing up and supports off.
+
+The [K24 middle cross-brace mount](../enclosure/grill-mount/README.md) is an optional accessory. Release packaging from this revision collects both assemblies into `pitclaw-enclosure-slim-41p0.zip`.
 
 ## November prototype downloads
 
@@ -65,7 +67,8 @@ The workflow publishes build instructions linked to the exact source commit.
    voltage, polarity, module orientation and harness continuity before connecting
    the display or actuators. Remove JP1 before powering the WT32 through its
    programming USB port.
-3. Print the joint coupons first and check a probe elbow in the round exit.
+3. Print the [small fascia coupon](../enclosure/slim-41p0/coupons/joint-fascia-41p0-support-free.stl) first to check the rail and 12.6 mm bridge.
+   Use the [full-width coupon](../enclosure/slim-41p0/coupons/probe-exit-full-width-41p0.stl) to test all three probe elbows together.
    Follow the [slim print guide](../enclosure/slim-41p0/README.md) for the five
    parts, M3 × 16 closure screws, insert fit and display-shim procedure.
 4. Flash and complete the touchscreen setup. Check each probe and calibrate it,

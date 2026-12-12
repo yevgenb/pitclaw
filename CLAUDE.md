@@ -309,8 +309,10 @@ Hold a finger on the touchscreen for 10 seconds during boot splash to request fa
 
 The editable Fusion assembly, PETG print files, coupons, hardware and assembly
 instructions are in [the 41.0 mm enclosure guide](enclosure/slim-41p0/README.md).
-Use the 25.0 mm bottom and 24.8 mm reinforced round-exit fascia with the slim
-top. The separate [grill mount](enclosure/grill-mount/README.md) fits the
+Pair the slim top with the 25.0 mm bottom and 24.8 mm fascia. The fascia
+and its two coupons print flat inside face down with supports off. Check the
+lid-tab bridge with the small joint coupon and the shared cable opening with
+the full-width coupon. The separate [grill mount](enclosure/grill-mount/README.md) fits the
 30 × 5.8 mm middle cross-brace and the four underside M3 inserts. Release
 packaging reads the enclosure and mount directly from the source commit.
 

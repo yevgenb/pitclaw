@@ -1,7 +1,7 @@
 # <img src="firmware/data/favicon.svg" width="36" height="36" alt="Pit Claw logo"> Pit Claw
 
 <p align="center">
-  <img src="enclosure/slim-41p0/assembled.png" width="820" alt="Pit Claw slim enclosure with touchscreen bezel and three rounded probe cable exits">
+  <img src="enclosure/slim-41p0/assembled.png" width="820" alt="Pit Claw slim enclosure with touchscreen bezel and a shared rounded opening for three probe cables">
 </p>
 
 *Fusion rendering of the [41.0 mm slim enclosure](enclosure/slim-41p0/README.md).*
@@ -44,7 +44,7 @@ fit check; carrier load and thermal qualification remain. See the
 
 ## Current project state
 
-Firmware status as of **13 November 2026**. The enclosure entry records the December print.
+Firmware status as of **13 November 2026**. Enclosure updated **12 December 2026**.
 
 | Area | State |
 | --- | --- |
@@ -52,7 +52,7 @@ Firmware status as of **13 November 2026**. The enclosure entry records the Dece
 | Touchscreen | LVGL Home, Graph, Settings, temperature editors, alarms, manual/automatic lid pauses, adjustable lid timeout, damper calibration and first-boot setup. Works without a web login or Wi-Fi. |
 | Web interface | Live temperatures, history and predictions, CSV export, shared-password authentication, lid controls, Wi-Fi log download and manual firmware OTA. Supports an Nginx path prefix. |
 | Carrier PCB | **Rev B-T2F0-A5807-S4** routed prototype. Recorded KiCad ERC, DRC, schematic parity, and unconnected-item checks pass. A reviewed bare-board fabrication package is available; physical qualification remains. |
-| Enclosure | **Slim 41.0 mm** (11 December 2026). Five printable parts, fit coupons and an optional K24 middle cross-brace mount. The PETG coupon fits the 7 mm right-angle probe elbow. |
+| Enclosure | **Slim 41.0 mm**. The removable fascia prints inside down without supports and has one rounded opening for all three probe cables. Five printable parts, fit coupons and an optional K24 middle cross-brace mount. |
 
 The November 13 checks passed the firmware build, **56 targeted native tests**,
 real QuickPID/controller integration tests, authentication/download checks, and
@@ -151,8 +151,13 @@ A relay selects wall power when present and USB-PD otherwise.
 | [Carrier BOM](hardware/carrier-revb/bom/README.md) | Current parts and recorded pricing |
 | [Verification](hardware/carrier-revb/verification/README.md) | Native electrical/layout checks and physical validation limits |
 | [JLCPCB prototype package](hardware/carrier-revb/fabrication/jlcpcb-2026-09-06/README.md) | Reviewed Gerber/drill archive for a small bare-board order |
-| [Fusion enclosure model](enclosure/slim-41p0/pitclaw-slim-41p0-round-exits.f3d) | Editable 104 × 86 × 41.0 mm controller case |
+| [Fusion enclosure model](enclosure/slim-41p0/pitclaw-slim-41p0-shared-exit.f3d) | Editable 104 × 86 × 41.0 mm controller case |
 | [STL package and print guide](enclosure/slim-41p0/README.md) | Top, bottom, probe fascia, display retainer, USB base, coupons, and assembly guide |
+
+**Already using the 41.0 mm case?** Only the [probe fascia](enclosure/slim-41p0/probe-fascia-24p8-support-free.stl)
+needs reprinting. Start with the [small coupon](enclosure/slim-41p0/coupons/joint-fascia-41p0-support-free.stl)
+to check one rail and lid-tab bridge. Print with the flat inside face down,
+the probe recess up and supports off. See the [PETG settings and layer preview](enclosure/slim-41p0/README.md#printing-the-fascia-without-supports).
 
 The linked fabrication records describe a prototype package. Carrier load,
 relay-transfer, thermal and module-fit qualification remain documented hardware
@@ -246,7 +251,7 @@ and alternate SDL paths. UI screenshots can be regenerated locally on demand.
 | [Display checks](firmware/test/ui/README.md) | Real LVGL pointer events, layout checks, and PNG capture |
 | [Web UI development](docs/web-development.md) | Simulator profiles, web assets, and WebSocket protocol |
 | [Reverse proxy](firmware/docs/reverse-proxy.md) | Nginx path prefixes, WebSockets, HTTPS, and manual OTA routing |
-| [3D printed parts](enclosure/README.md) | Current enclosure, legacy parts, and fan assembly |
+| [3D printed parts](enclosure/README.md) | Slim case, K24 mount and blower assembly |
 
 ## License
 
