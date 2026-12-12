@@ -31,6 +31,16 @@ __pycache__/
 *.bin
 *.hex
 
+# Local hardware exports and inspection files
+*.kicad_prl
+*.xlsx.inspect.ndjson
+/outputs/pitclaw-b-t2f0-a5807*/
+/work/bom-build/*.png
+/work/bom-build/bom-verification.json
+/work/pcb-draft/kicad-config/
+/work/pcb-route/**/*.log
+/work/jlc-release/test-export/
+
 # Local simulator login credentials
 sim-auth.json
 sim-auth.json.tmp
