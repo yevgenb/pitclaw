@@ -264,12 +264,12 @@ renders as `ERR`. Only shorts enter the probe error list. A missing pit
 reading still stops normal airflow control. A missing meat reading leaves
 its target intact so the probe can reconnect during the same session.
 
-## Public project page
+## Project page
 
-[Pit Claw on GitHub Pages](https://yevgenb.github.io/pitclaw/) introduces
-the hardware and links to the build instructions. GitHub Pages publishes
-`docs/` from `main`. The page uses static example readings and never connects
-to a controller. The live dashboard served by the device lives in
+[The static project page](index.html) introduces the hardware and links
+to the build instructions. It is prepared for GitHub Pages with `main`
+and `/docs` as the publishing source. It uses example readings and never
+connects to a controller. The live dashboard served by the device lives in
 `firmware/data/` and has its own build and authentication flow.
 
 To preview the public site, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs`
