@@ -64,7 +64,18 @@ Add `--panel-colors` to check the darker gray fills sent to the SC01 Plus
 LCD. The default uses the desktop simulator palette. Both render RGB565
 pixels. A capture cannot reproduce the physical panel's brightness.
 
-The capture process uses LVGL rendering and Python's standard library; it needs
-no browser or image packages. Generated captures stay in the ignored `.pio/`
-directory. The project's main README includes a current dashboard render;
-temporary UI reviews and comparisons are not retained in `work/`.
+The capture process uses LVGL rendering and Python's standard library.
+Rebuild the simulator after updating LVGL or its build flags. To refresh the
+four touchscreen screenshots in the [project README](../../../README.md#touchscreen),
+run these commands from `firmware/`.
+
+```sh
+python3 test/ui/run_checks.py --panel-colors --capture-dir .pio/ui-screens
+cp .pio/ui-screens/dashboard-one-meat.png ../docs/media/ember-dial-home.png
+cp .pio/ui-screens/dashboard.png ../docs/media/ember-dial-cook.png
+cp .pio/ui-screens/settings.png ../docs/media/pitclaw-settings.png
+cp .pio/ui-screens/graph.png ../docs/media/pitclaw-history.png
+```
+
+Keep the remaining captures in the ignored `.pio/` directory. The browser
+dashboard screenshot comes from the simulator's web server.

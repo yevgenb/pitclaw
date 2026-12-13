@@ -1,18 +1,19 @@
-# <img src="firmware/data/favicon.svg" width="36" height="36" alt="Pit Claw logo"> Pit Claw
-
-<p align="center">
-  <img src="enclosure/slim-41p0/assembled.png" width="820" alt="Pit Claw slim enclosure with touchscreen bezel and a shared rounded opening for three probe cables">
-</p>
-
-*Fusion rendering of the [41.0 mm slim enclosure](enclosure/slim-41p0/README.md).*
+# <img src="firmware/data/favicon.svg" width="36" height="36" alt="Pit Claw logo"> Pit Claw · ESP32 BBQ temperature controller
 
 [![CI](https://github.com/yevgenb/pitclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/yevgenb/pitclaw/actions/workflows/ci.yml)
 
-BBQ temperature monitor and controller built around the WT32-SC01 Plus: an
-ESP32-S3 with a 3.5-inch, 480×320 landscape capacitive touchscreen. Pit Claw reads
-one pit probe and two meat probes, controls a blower and optional servo damper,
-and provides a web dashboard for monitoring and control. The touchscreen and
-temperature control work without Wi-Fi.
+Pit Claw is a DIY temperature controller for charcoal smokers and kamado
+grills. It monitors one pit probe and two meat probes, controls a blower and
+optional servo damper, and works without Wi-Fi. The WT32-SC01 Plus combines
+an ESP32-S3 with a 3.5-inch touchscreen. A separate [web dashboard](#web-interface)
+lets you follow a cook from a phone or computer.
+
+| Ember Dial Home · one meat probe connected | Home during a cook · both targets set |
+| --- | --- |
+| ![Home with a 68° pit, a 225° setpoint, Meat 1 at 69° and an unplugged Meat 2](docs/media/ember-dial-home.png) | ![Home with the pit at 247° against a 250° target and both meat progress bars visible](docs/media/ember-dial-cook.png) |
+
+*Current 480 × 320 touchscreen captures from the firmware renderer, using
+the controller's colors and example readings. [See the touchscreen controls](#touchscreen).*
 
 This is an **independently maintained fork** of
 [MrMatt57's Pit Claw](https://github.com/MrMatt57/pitclaw). The original project
@@ -47,7 +48,7 @@ fit check; carrier load and thermal qualification remain. See the
 ## Current project state
 
 Updated **12 December 2026**. [Build from `main`](#2-build-and-flash) for
-the touchscreen shown below. The November prototype download predates it.
+Ember Dial. The November prototype download predates this interface.
 
 | Area | State |
 | --- | --- |
@@ -65,29 +66,30 @@ probe accuracy, PCB loads, thermal behavior and printed fit.
 
 ## Touchscreen
 
-![Home with a pit reading of 247°, a 250° target and two connected meat probes](docs/media/pitclaw-dashboard.png)
+**Home** opens on the center page. The orange arc tracks the pit temperature.
+The white tick marks the target shown in the **Set** control at the base of
+the dial. The elapsed timer starts when the first meat probe connects.
+Its digits stay aligned as the time changes.
 
-The orange arc shows the pit temperature. The white mark shows the target.
-The timer starts when the first meat probe connects. The bottom row shows
-the lid action and current fan and damper percentages.
-
-- **Tap the dial or a meat card** to edit its target. Choose a preset, tap
+- **Tap the dial or Set** to change the pit target. Choose a preset, tap
   for one-degree steps or hold for five-degree steps. Cancel discards the edit.
-- **Hold the dial or lid prompt for 0.85 seconds** to pause airflow before
-  lifting the lid. Hold again to resume. Dragging cancels a hold. A short
-  tap on the lid prompt does nothing.
-- **A hollow dot and dashes** mark an unplugged meat probe. You can set its
-  target in advance. The card lights up when the probe reconnects.
+- **Tap a meat card** to set or clear its target. A connected probe has a
+  solid dot. A progress bar appears once you set a target. An unplugged probe
+  has a hollow dot, muted text and `---`. You can still set its target.
+- **Pause airflow before lifting the lid.** Press the dial or the **Hold to
+  open lid** prompt for 0.85 seconds. The prompt turns amber and the header
+  shows the remaining pause time. Hold again to resume. Dragging cancels a
+  hold. A short tap on the lid prompt does nothing.
+- **Read the bottom row** for the current fan and damper percentages in
+  white. The small orange indicator below them marks the current page.
 
 | Settings · swipe right from Home | Cook history · swipe left from Home |
 | --- | --- |
 | ![Settings showing units, airflow mode, lid detection and timeout](docs/media/pitclaw-settings.png) | ![Cook history with three temperature traces and a dashed pit target](docs/media/pitclaw-history.png) |
 | Change units, airflow mode, automatic lid detection or the 30–600 second timeout. Scroll down for damper setup, sessions, Wi-Fi and device controls. | Tap a reading below the graph to hide or restore its trace. The scale follows the visible probes. At least one trace stays selected. |
 
-Swipe back to return Home. The orange indicator marks the current page.
-Alarm controls remain accessible on all three pages and above an open editor.
-The screenshots are native 480 × 320 LVGL renders with example readings.
-The controller uses darker gray fills to compensate for its LCD.
+Swipe back to return Home. Alarm controls remain accessible on all three
+pages and above an open editor.
 
 ## Control and monitoring
 
@@ -114,14 +116,17 @@ The controller uses darker gray fills to compensate for its LCD.
 
 ## Web interface
 
-![Pit Claw web dashboard](docs/media/pitclaw.png)
+![Browser dashboard with the Open lid control, probe targets, completion estimates and output history](docs/media/pitclaw-web.png)
 
 Open `http://bbq.local` or the IP shown in the controller's Settings from a device
 on the same network. A DHCP reservation can keep that address consistent.
-The dashboard uses WebSocket
-updates and also works behind an Nginx
-directory prefix such as `/newbbq/`; see the
-[reverse-proxy guide](firmware/docs/reverse-proxy.md).
+The browser dashboard shows live readings, estimated finish times and
+temperature history. Click **Open lid** in the header to pause airflow or
+**Close lid** to resume. The chart above shows a simulated cook with the
+optional fan and damper traces turned on.
+
+Readings update over WebSocket. For an Nginx directory prefix such as
+`/newbbq/`, see the [reverse-proxy guide](firmware/docs/reverse-proxy.md).
 
 PWA installation, service-worker caching, and browser notifications need a secure
 context; use HTTPS on the reverse proxy for those features. Live readings still
@@ -146,6 +151,12 @@ preserving LittleFS settings and session history. Reboot resets runtime pit/meat
 targets: the pit starts at 225°F and meat targets are cleared.
 
 ## Hardware and enclosure
+
+<p align="center">
+  <img src="enclosure/slim-41p0/assembled.png" width="820" alt="Pit Claw slim enclosure with touchscreen bezel and a shared rounded opening for three probe cables">
+</p>
+
+*Fusion rendering of the [41.0 mm slim enclosure](enclosure/slim-41p0/README.md).*
 
 The active design is the
 [Rev B-T2F0-A5807-S4 carrier](hardware/carrier-revb/README.md), a 60×92 mm board

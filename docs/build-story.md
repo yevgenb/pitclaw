@@ -42,10 +42,11 @@ incident diagnosable, the firmware records the last 32 connection/IP events
 with rate-limited persistence and a downloadable log. This adds evidence; it
 does not prove that router reachability is fixed.
 
-![Pit Claw touchscreen with example readings](https://raw.githubusercontent.com/yevgenb/pitclaw/prototype-2026-11-14/docs/media/pitclaw-dashboard.png)
+![Current Pit Claw Ember Dial Home screen with two connected probes](media/ember-dial-cook.png)
 
-*Native LVGL render with example readings. It is an interface preview, not a
-temperature-control measurement or a real cook graph.*
+*December update. The [current touchscreen](../README.md#touchscreen) uses
+Ember Dial and swipe navigation. This firmware render shows example readings.
+The November download retains its original interface.*
 
 The fork also adds shared-password web authentication, protected downloads and
 OTA, lid controls, damper calibration and reverse-proxy support. The inherited

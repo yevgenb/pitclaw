@@ -4,58 +4,38 @@
 **Created**: 2026-02-18
 **Status**: Implemented
 
-## Summary
+## Current touchscreen
 
-Full touchscreen user interface for the WT32-SC01 Plus 3.5" capacitive display using LVGL v9. Provides a three-screen layout (dashboard, graph, settings) with real-time temperature display, setpoint/target adjustment, output bars, cook timer, alerts, and a first-boot setup wizard. The device is fully functional via touchscreen alone without Wi-Fi.
+The WT32-SC01 Plus runs the [Ember Dial interface](../README.md#touchscreen)
+locally on a 480 × 320 LCD. It works without Wi-Fi. The firmware uses
+LVGL 9, PanelLan and LovyanGFX for the 8-bit parallel display and I²C touch.
 
-## Requirements
+![Home with a connected pit probe, one live meat reading and one empty channel](../docs/media/ember-dial-home.png)
 
-- Three navigable screens: Dashboard, Graph, Settings (swipe or button navigation)
-- Dashboard screen: live pit/meat temperatures, setpoint adjustment (± buttons), meat target setting, fan/damper output bars, cook timer, WiFi status icon, alert banner
-- Graph screen: historical temperature chart with adaptive-condensing buffer (240 slots), color-coded series (pit=orange, meat1=red, meat2=blue, setpoint=dashed white)
-- Settings screen: units toggle (°F/°C), fan mode selection (fan-only, fan+damper, damper-primary), WiFi info display, new session button, firmware version, factory reset
-- First-boot setup wizard: Welcome → Units → Wi-Fi (QR code for AP connection) → Probe check → Hardware test → Done
-- Real-time widget updates at display refresh rate
-- Dark theme with amber/orange accent colors
-- Disconnected probes show "---", shorted probes show "ERR"
-- Alert banner for active alarms, lid-open, fire-out, probe errors
-- LVGL fonts 16-48pt enabled for readability
-- Adaptive-condensing graph history: 240 slots, condenses 240→120 by pairwise averaging when full
+- Home shows the orange pit dial, a white setpoint marker, two meat cards,
+  elapsed time, Wi-Fi status and the fan and damper percentages.
+- Tap the dial or a meat card to edit a target. Hold the dial or the lid
+  prompt for 850 ms to pause or resume airflow. A short tap on the lid
+  prompt does nothing.
+- Swipe right from Home for Settings. Scroll vertically for damper setup,
+  session controls, network details and factory reset.
+- Swipe left from Home for Cook history. Tap a live reading to show or
+  hide its trace. The dashed pit target follows the pit series.
+- Unplugged probes show dashes. A short circuit raises a probe warning.
+  A missing pit reading stops normal fan and damper operation.
 
-## Design
-
-### Screen Architecture
-
-LVGL v9 with TFT_eSPI driver for parallel 8-bit interface. Three screen objects created at init, switched with animation. Touch input handled by LVGL's built-in driver.
-
-### Dashboard Layout (480×320 landscape)
-
-```
-┌─────────────────────────────────────────────────┐
-│ [Alert Banner - conditionally visible]          │
-├─────────────────────────────────────────────────┤
-│                                                 │
-│   PIT          MEAT 1         MEAT 2            │
-│   225°F        145°F          98°F              │
-│   [−][+]       Target: 203    Target: ---       │
-│                                                 │
-│   Fan: ████████░░░░ 45%                         │
-│   Damp: ██████████░░ 80%                        │
-│                                                 │
-│   Cook Time: 2:34:15    Est: 5:30 PM            │
-│                                                 │
-│   [WiFi ●]              [Graph] [Settings]      │
-└─────────────────────────────────────────────────┘
-```
+See [the rendering and sampling notes](../docs/firmware-development.md#touchscreen-implementation)
+for the palette, display buffers, idle work and timing.
 
 ### Graph History Buffer
 
-The `GraphHistory` class stores up to 240 `GraphSlot` entries. When full, it condenses 240→120 by pairwise averaging (respecting validity flags), then continues appending from slot 120. This allows ~5-6 condensation cycles for a 12-hour cook while keeping memory constant.
+The `GraphHistory` class stores up to 240 `GraphSlot` entries. When full, it condenses 240→120 by pairwise averaging (respecting validity flags), then continues appending from slot 120. Samples retain their elapsed times so the graph reflects the spacing between readings.
 
 ```cpp
 struct GraphSlot {
     float pit, meat1, meat2, setpoint;
     bool pitValid, meat1Valid, meat2Valid;
+    uint32_t elapsedSec;
 };
 ```
 
@@ -63,29 +43,21 @@ struct GraphSlot {
 
 Sequential screens with back/next navigation. QR code on the Wi-Fi screen encodes `WIFI:T:WPA;S:BBQ-Setup;P:bbqsetup;;` for automatic phone connection to the AP. Probe check screen shows live ADC readings. Hardware test briefly spins fan, sweeps servo, beeps buzzer. Completing the wizard sets `setupComplete: true` in config.
 
-### Color Constants (ui_colors.h)
+### Implementation
 
-Dark theme: Background #1A1A1A, Card #2A2A2A, Text #FFFFFF, Accent #FF6600, Red #FF3333, Blue #3399FF, Green #33CC33.
+| Area | Files in `firmware/src/display/` |
+| --- | --- |
+| Screens, gestures and editors | `ui_init.cpp`, `ui_styles.h` |
+| Temperature, alarm and output updates | `ui_update.cpp`, `ui_state.h` |
+| Dial, timer, colors and glyphs | `ui_ember.cpp`, `ui_colors.h`, `fonts/` |
+| History sampling and condensation | `graph_history.cpp` |
+| First boot and damper calibration | `ui_setup_wizard.cpp`, `ui_damper_setup.cpp` |
 
-## Files to Modify
+### Checks
 
-| File | Change |
-|------|--------|
-| `firmware/src/display/ui_init.h/.cpp` | LVGL screen creation (dashboard, graph, settings), touch input, screen switching |
-| `firmware/src/display/ui_update.h/.cpp` | Real-time widget update functions for all screens |
-| `firmware/src/display/ui_setup_wizard.h/.cpp` | First-boot wizard screens (welcome, units, WiFi QR, probe check, hardware test) |
-| `firmware/src/display/ui_colors.h` | Shared LVGL color constants |
-| `firmware/src/display/graph_history.h/.cpp` | Adaptive-condensing 240-slot graph buffer |
-| `firmware/src/main.cpp` | LVGL init, tick, handler calls; UI callback wiring |
-| `firmware/platformio.ini` | LVGL build flags (fonts, QR code, TFT_eSPI config) |
-
-## Test Plan
-
-- [x] Dashboard shows live temperatures, setpoint, output bars, cook timer
-- [x] Graph screen renders temperature history with color-coded series
-- [x] Settings screen toggles units and fan mode
-- [x] Setup wizard completes full flow (Welcome → Done)
-- [x] Disconnected probes display "---", shorted probes display "ERR"
-- [x] Graph history condenses correctly when buffer is full
-- [x] Firmware builds (`pio run -e wt32_sc01_plus`)
-- [x] Simulator builds and renders UI (`pio run -e simulator`)
+The [display checks](../firmware/test/ui/README.md) exercise swipe navigation,
+alarm layouts, editor input, lid gestures and the first-boot wizard using the
+production widgets. Run both palettes when changing screen colors.
+The native graph tests cover history condensation. Build the firmware with
+`pio run -e wt32_sc01_plus` and the desktop simulator with `pio run -e simulator`
+from `firmware/`.
