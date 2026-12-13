@@ -266,10 +266,11 @@ its target intact so the probe can reconnect during the same session.
 
 ## Project page
 
-[The static project page](index.html) introduces the hardware and links
-to the build instructions. It is prepared for GitHub Pages with `main`
-and `/docs` as the publishing source. It uses example readings and never
-connects to a controller. The live dashboard served by the device lives in
+The [public Pit Claw site](https://yevgenb.github.io/pitclaw/) introduces the
+hardware and links to build instructions. GitHub Pages publishes the
+[project page](index.html) and [sitemap](https://yevgenb.github.io/pitclaw/sitemap.xml)
+from `main` in `/docs`. The site uses example readings and never connects
+to a controller. The live dashboard served by the device lives in
 `firmware/data/` and has its own build and authentication flow.
 
 To preview the public site, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs`
