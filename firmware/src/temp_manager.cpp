@@ -28,6 +28,7 @@ TempManager::TempManager()
 
 bool TempManager::begin() {
 #ifndef NATIVE_BUILD
+    _conversion = -1;
     Wire.begin(PIN_SDA, PIN_SCL);
 
     _adcReady = _ads.begin(ADS1115_ADDR, &Wire);
@@ -48,18 +49,34 @@ bool TempManager::begin() {
 void TempManager::update() {
 #ifndef NATIVE_BUILD
     if (!_adcReady) return;  // Display-only bring-up: leave all probes unavailable.
-    unsigned long now = millis();
-    if (now - _lastSampleMs < TEMP_SAMPLE_INTERVAL_MS) {
-        return;  // Not time to sample yet
+    // Keep the 1 Hz scan and 128 SPS conversion rate. Let the ADC work
+    // between loop passes instead of busy-waiting through four conversions.
+    const uint32_t now = millis();
+    if (_conversion < 0) {
+        if (now - _lastSampleMs < TEMP_SAMPLE_INTERVAL_MS) return;
+        _lastSampleMs = now;
+        _conversion = 0;
+    } else {
+        const uint32_t elapsed = now - _conversionStartedMs;
+        if (elapsed < 8) return;
+        if (!_ads.conversionComplete()) {
+            if (elapsed < 100) return;
+            // Never continue controlling from a stale reading if the ADC stalls.
+            for (uint8_t i = 0; i < NUM_PROBES; ++i) processSample(i, 0, 0);
+            _conversion = -1;
+            return;
+        }
+        const int16_t value = _ads.getLastConversionResults();
+        if (_conversion == 0) _supply = value;
+        else processSample(_conversion - 1, value, _supply);
+        if (++_conversion > NUM_PROBES) {
+            _conversion = -1;
+            return;
+        }
     }
-    _lastSampleMs = now;
-
-    const int16_t rawSupply = _ads.readADC_SingleEnded(ADC_CHANNEL_SUPPLY);
-    for (uint8_t i = 0; i < NUM_PROBES; i++) {
-        // Read raw ADC value from ADS1115 single-ended
-        int16_t raw = _ads.readADC_SingleEnded(_adcChannels[i]);
-        processSample(i, raw, rawSupply);
-    }
+    const uint8_t channel = _conversion == 0 ? ADC_CHANNEL_SUPPLY : _adcChannels[_conversion - 1];
+    _ads.startADCReading(MUX_BY_CHANNEL[channel], false);
+    _conversionStartedMs = millis();
 #endif
 }
 

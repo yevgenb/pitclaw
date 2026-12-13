@@ -11,7 +11,7 @@
 // Error codes
 enum class ErrorCode : uint8_t {
     NONE         = 0,
-    PROBE_OPEN   = 1,   // Probe disconnected (open circuit)
+    // Value 1 was the unplugged-probe warning. Keep the remaining codes stable.
     PROBE_SHORT  = 2,   // Probe shorted
     FIRE_OUT     = 3,   // Fire appears to have gone out
     FAN_STALL    = 4,   // Fan not responding (future: tachometer)
@@ -40,11 +40,8 @@ class ErrorManager {
 public:
     ErrorManager();
 
-    // Meat channels are optional. Shorts are faults on every channel; an open
-    // circuit is only a fault on the required pit channel (index0).
-    static bool probeHasFault(uint8_t index, bool openCircuit, bool shortCircuit) {
-        return shortCircuit || (index == 0 && openCircuit);
-    }
+    // Touchscreen probe warnings come from the same active errors as the web UI.
+    uint8_t probeErrorMask() const;
 
     // Initialize error manager. Call once from setup().
     void begin();

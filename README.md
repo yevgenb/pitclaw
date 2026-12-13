@@ -32,6 +32,8 @@ maintained separately; it is not an official upstream release.
   USB-C PD power and wall-priority power selection, with BOM and wiring records.
 - **Redesigned enclosure:** editable Fusion model, printable parts, fit coupons,
   adjustable display seating and four M3 accessory mounting points.
+- **Ember Dial touchscreen** with a large pit gauge, swipe navigation, live
+  probe cards and a cook history graph with individually selectable traces.
 - **Controller refinements:** warm-up airflow regression coverage, clamped
   anti-windup, explicit lid controls and damper calibration.
 - **Web access and diagnostics:** shared-password authentication, authenticated
@@ -44,44 +46,48 @@ fit check; carrier load and thermal qualification remain. See the
 
 ## Current project state
 
-Firmware status as of **23 November 2026**. Enclosure updated **12 December 2026**.
+Updated **12 December 2026**. [Build from `main`](#2-build-and-flash) for
+the touchscreen shown below. The November prototype download predates it.
 
 | Area | State |
 | --- | --- |
-| Firmware | **0.2.0-gateway.1**, web UI build **7**. Adds gateway loss detection and automatic station reconnect. |
-| Touchscreen | LVGL Home, Graph, Settings, temperature editors, alarms, manual/automatic lid pauses, adjustable lid timeout, damper calibration and first-boot setup. Works without a web login or Wi-Fi. |
+| Firmware | Reports **0.2.0-gateway.1**, web UI build **7**. Includes gateway recovery and nonblocking probe sampling. |
+| Touchscreen | Swipe between Settings, Home and Cook history. Edit targets, pause airflow and calibrate the damper without Wi-Fi or a web login. |
 | Web interface | Live temperatures, history and predictions, CSV export, shared-password authentication, lid controls, Wi-Fi log download and manual firmware OTA. Supports an Nginx path prefix. |
 | Carrier PCB | **Rev B-T2F0-A5807-S4** routed prototype. Recorded KiCad ERC, DRC, schematic parity, and unconnected-item checks pass. A reviewed bare-board fabrication package is available; physical qualification remains. |
 | Enclosure | **Slim 41.0 mm**. The removable fascia prints inside down without supports and has one rounded opening for all three probe cables. Five printable parts, fit coupons and an optional K24 middle cross-brace mount. |
 
-The November 13 checks passed the firmware build, **56 targeted native tests**,
-real QuickPID/controller integration tests, authentication/download checks, and
-web UI cache/reverse-proxy checks. The recorded November 12 warm-up cutoff is
-now a regression fixture. The updated PID still needs a physical cold-start
-overshoot check. Software and CAD checks do not qualify probe accuracy, PCB
-loads, thermal behavior or printed fit.
+The December 12 checks passed both builds, **169 native tests**, touchscreen
+interaction tests with both palettes, and the controller, authentication and
+web regression suites. The recorded November 12 warm-up cutoff remains a
+regression fixture. Physical checks are still needed for cold-start overshoot,
+probe accuracy, PCB loads, thermal behavior and printed fit.
 
 ## Touchscreen
 
-![Example Pit Claw touchscreen dashboard](docs/media/pitclaw-dashboard.png)
+![Home with a pit reading of 247°, a 250° target and two connected meat probes](docs/media/pitclaw-dashboard.png)
 
-The current dashboard uses large temperature readings, rounded cards and
-navigation buttons, neutral status labels, and consistent edit icons. Smaller
-degree symbols follow changing values and disappear for disconnected probes.
-The image above is a native 480×320 LVGL render with example readings.
+The orange arc shows the pit temperature. The white mark shows the target.
+The timer starts when the first meat probe connects. The bottom row shows
+the lid action and current fan and damper percentages.
 
-- Tap the pit card to change its setpoint, or a meat card to edit that probe's
-  target. Tap for one-degree steps or hold for five-degree steps; Cancel discards
-  the draft value.
-- Switch between Fahrenheit and Celsius without changing the stored control
-  targets. Graph history uses elapsed sample time and a dashed setpoint line.
-- Alarm controls remain available on Home, Graph, Settings, and above an open
-  editor. Disconnected probes display dashes.
-- Setup provides Back navigation, Wi-Fi connection feedback, live probe checks,
-  and separate fan, servo, and buzzer test buttons.
-- **Open lid / Close lid** pauses and resumes airflow. Settings provides automatic
-  lid detection and a 30–600 second timeout. **Damper setup** tests and saves the
-  actual closed/open servo endpoints.
+- **Tap the dial or a meat card** to edit its target. Choose a preset, tap
+  for one-degree steps or hold for five-degree steps. Cancel discards the edit.
+- **Hold the dial or lid prompt for 0.85 seconds** to pause airflow before
+  lifting the lid. Hold again to resume. Dragging cancels a hold. A short
+  tap on the lid prompt does nothing.
+- **A hollow dot and dashes** mark an unplugged meat probe. You can set its
+  target in advance. The card lights up when the probe reconnects.
+
+| Settings · swipe right from Home | Cook history · swipe left from Home |
+| --- | --- |
+| ![Settings showing units, airflow mode, lid detection and timeout](docs/media/pitclaw-settings.png) | ![Cook history with three temperature traces and a dashed pit target](docs/media/pitclaw-history.png) |
+| Change units, airflow mode, automatic lid detection or the 30–600 second timeout. Scroll down for damper setup, sessions, Wi-Fi and device controls. | Tap a reading below the graph to hide or restore its trace. The scale follows the visible probes. At least one trace stays selected. |
+
+Swipe back to return Home. The orange indicator marks the current page.
+Alarm controls remain accessible on all three pages and above an open editor.
+The screenshots are native 480 × 320 LVGL renders with example readings.
+The controller uses darker gray fills to compensate for its LCD.
 
 ## Control and monitoring
 
@@ -90,8 +96,11 @@ The image above is a native 480×320 LVGL render with example readings.
   probe family; other probes require suitable coefficients and calibration.
 - **PID control:** fan-only, fan-and-damper, and damper-priority modes, with
   clamped anti-windup throughout warm-up and settling. Default gains are
-  **P=4, I=0.03, D=5**, computed every four seconds. Pit-probe faults stop the fan
-  and close the damper; unplugged meat probes are optional.
+  **P=4, I=0.03, D=5**, computed every four seconds.
+- **Unplugged probes** show dashes without a warning on all three channels.
+  A short circuit raises a probe error.
+  If the pit reading is unavailable, the controller stops the fan and closes
+  the damper during normal control.
 - **Alarms:** local buzzer, browser audio and browser notifications where supported.
   Pushover settings exist in the configuration schema; delivery is not implemented.
 - **Cook sessions:** five-second sampling, a rolling 600-point device history
@@ -233,8 +242,9 @@ python3 test/auth/run_checks.py
 pio run -e simulator
 .pio/build/simulator/program
 
-# Headless production LVGL interaction checks; run after building the simulator
+# Headless LVGL checks for the desktop and controller palettes
 python3 test/ui/run_checks.py
+python3 test/ui/run_checks.py --panel-colors
 
 # Web regression checks (POSIX shell)
 for test in test/web/*.cjs; do node "$test"; done
@@ -260,3 +270,7 @@ The upstream project and this fork currently have no project-wide license
 to reuse or redistribute the work. Licensing remains to be clarified with the
 original author and relevant contributors. Existing third-party notices still
 apply; this prototype release does not add or replace a license.
+
+The touchscreen bundles subsets of [Inter](firmware/src/display/fonts/LICENSE-Inter.txt)
+and [Lucide](firmware/src/display/fonts/LICENSE-Lucide.txt). Their license
+notices are included with the generated fonts.

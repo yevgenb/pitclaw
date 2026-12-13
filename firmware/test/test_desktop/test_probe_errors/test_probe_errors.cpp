@@ -17,10 +17,10 @@ void optional_meat_probes_are_not_errors() {
     probes[1]={false,true,false,0}; update();
     TEST_ASSERT_EQUAL_UINT8(0,errors.getErrorCount());
 }
-void missing_pit_is_still_an_error() {
+void all_probes_unplugged_are_quiet() {
     probes[0]={false,true,false,0}; update();
-    TEST_ASSERT_EQUAL_UINT8(1,errors.getErrorCount());
-    TEST_ASSERT_TRUE(errors.hasError(ErrorCode::PROBE_OPEN));
+    TEST_ASSERT_EQUAL_UINT8(0,errors.getErrorCount());
+    TEST_ASSERT_EQUAL_UINT8(0,errors.probeErrorMask());
 }
 void meat_shorts_are_faults_and_unplugging_clears_them() {
     probes[1]=probes[2]={false,false,true,0}; update();
@@ -34,17 +34,21 @@ void pit_short_stays_visible() {
     TEST_ASSERT_EQUAL_UINT8(1,errors.getErrorCount());
     TEST_ASSERT_TRUE(errors.hasError(ErrorCode::PROBE_SHORT));
 }
-void ui_and_error_list_share_policy() {
+void only_shorted_channels_appear_in_the_banner() {
     for(uint8_t i=0;i<3;++i) {
-        TEST_ASSERT_EQUAL(i==0,ErrorManager::probeHasFault(i,true,false));
-        TEST_ASSERT_TRUE(ErrorManager::probeHasFault(i,false,true));
-        TEST_ASSERT_FALSE(ErrorManager::probeHasFault(i,false,false));
+        probes[i] = {false,false,true,0};
+        update();
+        TEST_ASSERT_EQUAL_UINT8(1u << i, errors.probeErrorMask());
+        probes[i] = {false,true,false,0};
+        update();
+        TEST_ASSERT_EQUAL_UINT8(0,errors.probeErrorMask());
+        TEST_ASSERT_EQUAL_UINT8(0,errors.getErrorCount());
     }
 }
 int main() {
     UNITY_BEGIN();
-    RUN_TEST(optional_meat_probes_are_not_errors); RUN_TEST(missing_pit_is_still_an_error);
+    RUN_TEST(optional_meat_probes_are_not_errors); RUN_TEST(all_probes_unplugged_are_quiet);
     RUN_TEST(meat_shorts_are_faults_and_unplugging_clears_them); RUN_TEST(pit_short_stays_visible);
-    RUN_TEST(ui_and_error_list_share_policy);
+    RUN_TEST(only_shorted_channels_appear_in_the_banner);
     return UNITY_END();
 }

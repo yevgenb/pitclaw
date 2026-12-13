@@ -57,6 +57,7 @@ pio test -e wt32_sc01_plus
 
 # Headless production LVGL checks (build the simulator first)
 python3 test/ui/run_checks.py
+python3 test/ui/run_checks.py --panel-colors
 
 # Real QuickPID, configuration, diagnostic JSON and command integration
 python3 test/lid/run_checks.py
@@ -144,7 +145,7 @@ firmware/
     servo_controller.h/.cpp     # Damper servo control
     alarm_manager.h/.cpp        # Threshold logic, hysteresis, buzzer + web triggers
     cook_session.h/.cpp         # Session state, circular buffer, LittleFS persistence
-    error_manager.h/.cpp        # Probe disconnect/short, fan stall, fire-out detection
+    error_manager.h/.cpp        # Probe shorts, fire-out and Wi-Fi error state
     web_protocol.h/.cpp         # Shared WebSocket protocol (message building/parsing)
     web_server.h/.cpp           # ESPAsyncWebServer, REST + WebSocket handlers
     split_range.h               # Fan + damper coordination from PID output
@@ -152,6 +153,10 @@ firmware/
     display/
       ui_init.h/.cpp            # LVGL screen setup (dashboard, graph, settings)
       ui_update.h/.cpp          # Real-time widget updates
+      ui_ember.h/.cpp           # Pit dial, timer digit spacing and icon definitions
+      fonts/                    # Compiled Inter and Lucide glyph subsets and notices
+      ui_state.h                # Shared values, display units and layout hooks
+      ui_styles.h               # Common buttons, cards and labels
       ui_setup_wizard.h/.cpp    # First-boot setup wizard screens
       ui_colors.h               # Shared LVGL color constants
       graph_history.h/.cpp      # Adaptive-condensing graph history buffer
@@ -165,6 +170,7 @@ firmware/
   test/
     test_desktop/               # Native tests
     test_embedded/              # On-device tests
+    ui/                         # Headless LVGL interaction and rendering checks
   platformio.ini
 ```
 
@@ -188,7 +194,11 @@ commands and actual vent restrictions both affect the warm-up response.
 
 **Cook Session** (`cook_session.h/.cpp`) — keeps 600 samples (about 50 minutes at five-second intervals) in a circular RAM buffer, flushed to LittleFS every 60 seconds for recovery. The web CSV download and reconnect history replay export that retained window, not a complete multi-hour cook archive. Starting a new session replaces the previous one.
 
-**Error Manager** (`error_manager.h/.cpp`) — detects probe disconnect (ADC max/open circuit), probe short (ADC zero), fire-out (pit declining >2°F/min for 10+ min at full fan), and Wi-Fi loss.
+**Error Manager** (`error_manager.h/.cpp`) supplies the web error list and
+the touchscreen's probe warning mask. Only short circuits set probe error bits.
+The temperature manager separately tracks whether a reading is usable.
+Fire-out detection checks for a sustained drop of at least 2°F per minute
+over 10 minutes with the fan at 95% or higher.
 
 ### Configuration
 
@@ -229,7 +239,7 @@ preserved. To explicitly retain or restore I=0.02, save it with `tuningVersion: 
 
 **PID Defaults (HeaterMeter-derived):**
 - P = 4.0, I = 0.03, D = 5.0
-- Temp sampling: 1s interval, 4-reading average
+- Each probe is sampled once per second with exponential smoothing (default α = 0.2).
 - PID compute: every 4 seconds
 - Lid detection: arm after 30 seconds within ±2% of target; trigger below 94%, recover at 98%, timeout defaults to two minutes (30–600 seconds, in 30-second steps).
 
@@ -258,12 +268,13 @@ PID integral/derivative history is reset using the current reading before contro
 resumes. Every exit requires a fresh settling period before another automatic pause can
 trigger, so a still-cold pit cannot immediately retrigger it.
 
-- Touchscreen: **Settings → Lid detection → Off** disables detection. Scroll below
-  the Fan row if necessary. **Open lid / Close lid** is always available on the
-  dashboard. Settings contains automatic detection and a **Timeout** adjustment
-  instead of a second lid action. A small header label shows **Lid open** and the
-  remaining pause time. Lid pauses keep the temperature cards and graph at full
-  size; alarms and probe faults retain their banner.
+- On the touchscreen, hold the pit dial or the lid prompt for 850 ms to
+  start or end a lid pause. A short tap on the dial edits the setpoint.
+  The lid prompt ignores short taps. A drag cancels the hold. The
+  dashboard shows the countdown beside the timer and highlights the hold
+  prompt during a pause. Swipe right from Home for **Auto lid detection** and
+  **Lid timeout**. Scroll down for damper setup, sessions and connectivity.
+  Swipe left from Home for the temperature graph.
 - Web: **Settings → Lid detection** uses the same device setting. **Open lid /
   Close lid** is in the header; Settings has **Lid timeout (seconds)**. The pause banner displays remaining
   time without a second action button.
@@ -289,6 +300,47 @@ The firmware build now embeds the `data/` web assets, so a firmware-only update
 deploys both interfaces without replacing LittleFS configuration or session files.
 Do not upload a fresh filesystem image just to update the web UI on a device with
 saved settings/history. The simulator still serves `data/` directly for development.
+
+### Touchscreen implementation
+
+Home is the center tile. Settings is on the left and Cook history on the
+right. The page indicator is passive. A horizontal swipe works across
+the viewport, including the dial, while Settings scrolls vertically.
+The [touchscreen guide](../README.md#touchscreen) shows all three screens.
+
+The timer reuses the Inter glyphs with 11-pixel digit widths so its separators
+stay fixed. The lid prompt and output labels are muted while the percentages
+remain white. The lid prompt turns amber during an airflow pause. An unplugged
+meat probe keeps its target editor and shows a hollow colored dot.
+
+`ui_colors.h` selects darker fills for the physical panel. The headless test
+runner uses the desktop palette by default. Pass `--panel-colors` to use
+the panel values. Both modes capture the same 480 × 320 RGB565 layout.
+For [capture commands and coverage](../firmware/test/ui/README.md), see the
+display test guide.
+
+The generated C files in [fonts](../firmware/src/display/fonts/) include
+their `lv_font_conv` options. PlatformIO builds those files directly. The
+font converter and its source packages are only needed to change the glyphs.
+
+### Swipe rendering and probe timing
+
+The WT32-SC01 Plus uses two 480 × 40 RGB565 buffers in internal RAM. DMA
+transfers one strip to the panel while LVGL renders the next. The refresh
+and animation timers request a frame every 16 ms and touch is polled every
+8 ms. These periods are scheduling targets. Actual frame time depends on
+rendering and the display bus.
+
+Horizontal swipes use two 480 × 320 page images in PSRAM (600 KiB total).
+Home and the history plot can be prepared during idle time. Only the page
+contents move. Alarms stay on the live overlay, and the widgets resume
+drawing when motion stops. The plot has its own 386 × 154 RGB565 buffer.
+Each cache can fall back to normal LVGL rendering if allocation fails.
+
+The ADS1115 starts a scan once per second. The main loop starts each
+single-shot conversion and checks for completion on a later pass, beginning
+with the supply reference and then the pit probe. A conversion that is
+still busy after 100 ms makes all probes unavailable until the next scan.
 
 ### Physical touch alignment check
 
@@ -380,13 +432,13 @@ or whether they survive the carrier/cable. Sampling does not command a servo mov
 
 ### Optional meat probes and manual lid control
 
-Meat 1 and Meat 2 are optional. An unplugged/open-circuit meat probe displays
-`---`, leaves a gap in history, and produces no probe error. Existing meat targets
-are retained for reconnection. A shorted meat probe remains a fault. The pit
-probe is required: an open or shorted pit probe still stops fan/damper control.
+An unplugged pit or meat probe displays `---` and leaves a gap in history.
+The controller retains meat targets for reconnection. Any shorted probe
+raises a warning. An open or shorted pit probe stops the fan and closes
+the damper during normal control.
 
-Both UIs provide **Open lid / Close lid** on the dashboard; Settings configures
-automatic detection and timeout:
+Hold the dial or lid prompt on the touchscreen or use **Open lid / Close lid** in the web
+dashboard. Settings controls automatic detection and the timeout.
 
 - **Open lid** immediately requests a manual fan pause, even before warm-up or
   when automatic detection is Off. It does not move the physical lid.
@@ -394,11 +446,9 @@ automatic detection and timeout:
   detection On/Off does not cancel it. This lets you pause before lifting a hot lid.
 - **Close lid** or the configured timeout measured from the original opening
   ends the pause. Repeated Open requests do not extend that deadline.
-- No lid action overrides a pit-probe fault. A manual pause can remain indicated
-  during a fault, but the outputs stay stopped and the fault is shown first.
+- A lid action cannot override the pit-probe interlock.
 - Manual pause is temporary, not a saved mode. The auto-detection setting remains
   the separate persistent On/Off option.
 
-The same `ErrorManager::probeHasFault` rule supplies the error list and touchscreen
-banner. Web telemetry keeps missing readings as null and reports shorts as -1;
-completion estimates are cleared while meat readings are unavailable.
+The touchscreen and web error list report only short circuits as probe errors.
+Web telemetry sends missing readings as null and shorts as -1.

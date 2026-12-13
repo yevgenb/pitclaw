@@ -37,26 +37,11 @@ void ErrorManager::update(float pitTemp, float fanPct, const ProbeState probeSta
     const char* probeNames[] = {"Pit", "Meat 1", "Meat 2"};
 
     for (uint8_t i = 0; i < 3; i++) {
-        if (!probeHasFault(i, probeStates[i].openCircuit, probeStates[i].shortCircuit)) {
-            removeError(ErrorCode::PROBE_OPEN, i);
-            removeError(ErrorCode::PROBE_SHORT, i);
-            continue;
-        }
-        if (probeStates[i].openCircuit && !probeStates[i].shortCircuit) {
-            char msg[48];
-            snprintf(msg, sizeof(msg), "%s probe disconnected", probeNames[i]);
-            addError(ErrorCode::PROBE_OPEN, i, msg);
-            // Remove short error if present for this probe
-            removeError(ErrorCode::PROBE_SHORT, i);
-        } else if (probeStates[i].shortCircuit) {
+        if (probeStates[i].shortCircuit) {
             char msg[48];
             snprintf(msg, sizeof(msg), "%s probe shorted", probeNames[i]);
             addError(ErrorCode::PROBE_SHORT, i, msg);
-            // Remove open error if present for this probe
-            removeError(ErrorCode::PROBE_OPEN, i);
         } else {
-            // Probe is OK, clear any errors for this probe
-            removeError(ErrorCode::PROBE_OPEN, i);
             removeError(ErrorCode::PROBE_SHORT, i);
         }
     }
@@ -122,6 +107,15 @@ std::vector<ErrorEntry> ErrorManager::getErrors() const {
 
 uint8_t ErrorManager::getErrorCount() const {
     return _errorCount;
+}
+
+uint8_t ErrorManager::probeErrorMask() const {
+    uint8_t mask = 0;
+    for (uint8_t i = 0; i < _errorCount; ++i) {
+        if (_errors[i].code == ErrorCode::PROBE_SHORT)
+            mask |= 1u << _errors[i].probeIndex;
+    }
+    return mask;
 }
 
 bool ErrorManager::hasError(ErrorCode code) const {

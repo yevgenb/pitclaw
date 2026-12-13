@@ -94,6 +94,10 @@ private:
 #ifndef NATIVE_BUILD
     Adafruit_ADS1115 _ads;
     bool _adcReady = false;
+    // -1 is idle, 0 is the excitation measurement, then one step per probe.
+    int8_t _conversion = -1;
+    int16_t _supply = 0;
+    uint32_t _conversionStartedMs = 0;
 #endif
 
     // Per-probe state
@@ -112,7 +116,7 @@ private:
     bool _useFahrenheit;
 
     // Timing
-    unsigned long _lastSampleMs;
+    uint32_t _lastSampleMs;
 
     // ADC channel mapping
     static const uint8_t _adcChannels[NUM_PROBES];

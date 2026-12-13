@@ -16,6 +16,10 @@ It is still undergoing physical qualification.
 | Print the current case | [Slim 41.0 mm print and assembly guide](../enclosure/slim-41p0/README.md) |
 | Install firmware | [Build and flash](../README.md#2-build-and-flash) or the OTA steps below |
 
+For the [swipe-based touchscreen](../README.md#touchscreen), build from
+`main`. The November download uses the earlier interface. The installation
+steps and version numbers below describe that archived release.
+
 ## Print the 41.0 mm enclosure
 
 Use the [slim enclosure guide](../enclosure/slim-41p0/README.md) for the Fusion assembly, five printable parts and fit coupons. If you already have the 41.0 mm case, only the [probe fascia](../enclosure/slim-41p0/probe-fascia-24p8-support-free.stl) needs reprinting. Place its flat inside face on the bed, with the probe recess facing up and supports off.

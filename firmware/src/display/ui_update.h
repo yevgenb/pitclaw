@@ -30,7 +30,7 @@ void ui_update_lid_detection(bool enabled, bool active, uint16_t remainingSecond
                              uint16_t timeoutSeconds = LID_OPEN_TIMEOUT_MS / 1000);
 void ui_update_alerts(uint8_t alarmType, bool lidOpen, bool fireOut, uint8_t probeErrors);
 
-// Update thin output bars (fan and damper percentage).
+// Update the fan and damper percentages.
 void ui_update_output_bars(float fanPct, float damperPct);
 
 // Update WiFi connection status icon.
@@ -65,5 +65,5 @@ void ui_graph_clear();
 // Update settings screen state to reflect current values.
 void ui_update_settings_state(bool isFahrenheit, const char* fanMode);
 
-// Set the display units (affects temperature labels like °F / °C).
+// Set display units for all readings, targets and graph values.
 void ui_set_units(bool fahrenheit);

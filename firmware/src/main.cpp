@@ -683,15 +683,9 @@ void loop() {
             topAlarm = (uint8_t)activeAlarms[i];
             break; // Take the first active alarm
         }
-        uint8_t probeErrors = 0;
-        for (uint8_t i = 0; i < NUM_PROBES; ++i) {
-            const ProbeStatus status = tempManager.getStatus(i);
-            if (ErrorManager::probeHasFault(i, status == ProbeStatus::OPEN_CIRCUIT,
-                                           status == ProbeStatus::SHORT_CIRCUIT)) probeErrors |= (1u << i);
-        }
         ui_update_lid_detection(pidController.isLidDetectionEnabled(), pidController.isLidOpen(),
                                 pidController.lidRemainingSeconds(now), pidController.isLidManual(), pidController.getLidTimeoutSeconds());
-        ui_update_alerts(topAlarm, pidController.isLidOpen(), errorManager.isFireOut(), probeErrors);
+        ui_update_alerts(topAlarm, pidController.isLidOpen(), errorManager.isFireOut(), errorManager.probeErrorMask());
 
         // Meat targets
         ui_update_meat1_target(alarmManager.getMeat1Target());
@@ -712,10 +706,9 @@ void loop() {
     }
 
     // 12. Service LVGL; its tick callback reads the real hardware clock.
-    ui_handler();
-
-    // Yield to FreeRTOS / keep loop at ~100 Hz
-    delay(10);
+    // Yield to FreeRTOS without adding a fixed 10 ms after a full-screen redraw.
+    const uint32_t nextUiMs = ui_handler();
+    delay(constrain(nextUiMs, 1U, 10U));
 }
 
 #endif // NATIVE_BUILD

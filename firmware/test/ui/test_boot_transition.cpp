@@ -2,6 +2,7 @@
 // Include the production screen implementation to create its widgets without SDL.
 #include <cassert>
 #include <cstdio>
+#include "../../src/display/graph_history.h"
 #include "../../src/display/ui_init.cpp"
 #include "../../src/display/ui_boot_splash.cpp"
 
@@ -10,10 +11,12 @@ static unsigned flush_count = 0;
 static uint32_t test_time_ms = 1;
 static bool touch_down = false;
 static lv_point_t touch_point = {};
-static unsigned tab_taps = 0;
+static unsigned swipes = 0;
+static int rendered_x = 0;
 
 static void test_flush(lv_display_t* display, const lv_area_t*, uint8_t*) {
     ++flush_count;
+    if (pages && lv_display_flush_is_last(display)) rendered_x = lv_obj_get_scroll_x(pages);
     lv_display_flush_ready(display);
 }
 
@@ -29,27 +32,36 @@ static void pump_display(unsigned ms = 300) {
     }
 }
 
-static void tap_tab(Screen from, unsigned target, int x, int y, int drift = 0) {
-    ui_switch_screen(from);
-    lv_obj_update_layout(lv_screen_active());
-    auto button = nav_btns[static_cast<unsigned>(from)][target];
-
-    touch_point = {x, y};
+static void swipe(int dx, int y, Screen destination, int steps = 16) {
+    const bool changing_page = destination != ui_get_current_screen();
+    const int start = dx > 0 ? 70 : 410;
+    touch_point = {start, y};
     touch_down = true;
-    pump_display(10);
-    assert(lv_obj_has_state(button, LV_STATE_PRESSED));
-    // Preserve click-on-release so starting a drag doesn't activate controls.
-    assert(ui_get_current_screen() == from);
-    if (drift) {
-        touch_point.y += drift;
+    pump_display(20);
+    int previous = rendered_x;
+    unsigned positions = 0;
+    for (int i = 1; i <= steps; ++i) {
+        touch_point.x = start + dx * i / steps;
+        touch_point.y = y + i / 2;
         pump_display(10);
+        if (changing_page && previous != rendered_x) {
+            // Measure presented frames, not touch events or individual strips.
+            assert((previous - rendered_x) * dx > 0);
+            assert(abs(rendered_x - previous) <= 2 * abs(dx) / steps);
+            previous = rendered_x;
+            ++positions;
+        }
     }
+    if (changing_page) assert(positions >= unsigned(steps / 2));
     touch_down = false;
-    pump_display(10);
-    assert(ui_get_current_screen() == static_cast<Screen>(target));
-    assert(lv_display_get_screen_prev(nullptr) == nullptr);
-    assert(lv_anim_count_running() == 0);
-    ++tab_taps;
+    pump_display(320);
+    assert(ui_get_current_screen() == destination);
+    assert(!modal_open(modal_setpoint) && !modal_open(modal_meat));
+    assert(!lv_obj_is_scrolling(pages));
+    assert(lv_obj_get_scroll_x(pages) == (destination == Screen::SETTINGS ? 0 :
+                                          destination == Screen::DASHBOARD ? 480 : 960));
+    assert(rendered_x == lv_obj_get_scroll_x(pages));
+    ++swipes;
 }
 
 int main() {
@@ -64,7 +76,7 @@ int main() {
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_display(input, display);
     lv_indev_set_read_cb(input, test_touch);
-    lv_timer_set_period(lv_indev_get_read_timer(input), 10);
+    configure_ui_timers(display, input);
 
     create_dashboard_screen();
     create_graph_screen();
@@ -73,7 +85,7 @@ int main() {
     create_meat_target_modal();
     create_confirm_modal();
     ui_graph_init();
-    lv_screen_load(scr_dashboard);
+    ui_switch_screen(Screen::DASHBOARD);
     pump_display();
 
     // Blocking startup must not consume the splash's interactive countdown.
@@ -93,7 +105,7 @@ int main() {
     assert(lv_screen_active() != nullptr);
     const unsigned before = flush_count;
     pump_display();
-    assert(lv_screen_active() == scr_dashboard);
+    assert(lv_screen_active() == main_screen);
     assert(flush_count > before);
 
     // A touch seen before blocking startup must still require a fresh 10s hold.
@@ -116,32 +128,40 @@ int main() {
     ui_boot_splash_cleanup();
     ui_switch_screen(Screen::DASHBOARD);
 
-    // Real pointer events at each rounded tab's rectangular touch bounds.
-    for (unsigned source = 0; source < 3; ++source) {
-        for (unsigned target = 0; target < 3; ++target) {
-            auto from = static_cast<Screen>(source);
-            ui_switch_screen(from);
-            lv_obj_update_layout(lv_screen_active());
-            lv_area_t bounds;
-            lv_obj_get_coords(nav_btns[source][target], &bounds);
-            const int center = (bounds.x1 + bounds.x2) / 2;
-            const int middle_y = (bounds.y1 + bounds.y2) / 2;
-            tap_tab(from, target, bounds.x1, bounds.y1);
-            tap_tab(from, target, bounds.x2, bounds.y2);
-            tap_tab(from, target, center, bounds.y1 + 1);
-            tap_tab(from, target, center, bounds.y2 - 1);
-            tap_tab(from, target, center, middle_y);
-            tap_tab(from, target, center, middle_y, 12);
-            tap_tab(from, target, center, middle_y, -12);
+    // Exercise the expensive case, including the first swipe into a full graph.
+    for (int i = 0; i < GRAPH_HISTORY_SIZE; ++i)
+        ui_graph_add_point(215 + i % 5, 128 + i / 10, 140 + i / 8, 225, false, false, false, i * 5);
+    pump_display();
+    // Drag from the header, dial, meat cards, settings rows, chart and footer.
+    for (int y : {20, 78, 138, 177, 242, 298, 310}) {
+        swipe(320, y, Screen::SETTINGS);
+        swipe(-320, y, Screen::DASHBOARD);
+        swipe(-320, y, Screen::GRAPH);
+        assert(plot_valid);
+        swipe(320, y, Screen::DASHBOARD);
+    }
+    swipe(-320, 109, Screen::GRAPH);
+    swipe(-320, 109, Screen::GRAPH);
+    swipe(320, 109, Screen::DASHBOARD);
+    swipe(320, 109, Screen::SETTINGS);
+    swipe(320, 109, Screen::SETTINGS);
+    swipe(-320, 109, Screen::DASHBOARD);
+    // A quick flick can continue to the next page after release.
+    swipe(-180, 100, Screen::GRAPH, 6);
+    swipe(180, 100, Screen::DASHBOARD, 6);
+    // A partial drag can reverse and return home without activating the dial.
+    touch_point = {145, 155};
+    touch_down = true;
+    pump_display(20);
+    for (int direction : {1, -1}) {
+        for (int i = 0; i < 8; ++i) {
+            touch_point.x += 16 * direction;
+            pump_display(10);
         }
     }
-    // Follow-up taps arrive without waiting out a screen transition.
-    for (unsigned i = 0; i < 60; ++i) {
-        unsigned target = (static_cast<unsigned>(ui_get_current_screen()) + 1) % 3;
-        tap_tab(ui_get_current_screen(), target, target * 160 + 80, 295);
-    }
-    const unsigned before_render = flush_count;
-    pump_display(40);
-    assert(flush_count > before_render);
-    printf("Splash timing/lifecycle and %u tab taps passed (edges, drags, rapid navigation).\n", tab_taps);
+    pump_display(100);
+    touch_down = false;
+    pump_display(320);
+    assert(rendered_x == 480 && !modal_open(modal_setpoint));
+    printf("Splash timing/lifecycle and %u horizontal page swipes passed.\n", swipes);
 }

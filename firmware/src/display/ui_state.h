@@ -24,6 +24,10 @@ inline const char* ui_unit_suffix() { return ui_state.fahrenheit ? "F" : "C"; }
 
 void ui_refresh_editors();
 void ui_refresh_temperature_layout();
+void ui_set_meat_connected(unsigned index, bool connected);
 void ui_refresh_alert_layout();
-void ui_layout_alert(bool active);
+void ui_layout_alert(bool active, bool lidOnly);
 void ui_graph_refresh_layout();
+void ui_invalidate_plot();
+void ui_invalidate_dashboard();
+void ui_graph_toggle_probe(unsigned probe);

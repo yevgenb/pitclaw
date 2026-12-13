@@ -10,8 +10,6 @@ namespace UiStyle {
 constexpr int CORNER_RADIUS = 12;
 constexpr int DIALOG_RADIUS = 16;
 constexpr int SPACE = 8;
-constexpr int NAV_HEIGHT = 52;
-constexpr int NAV_TOP = 264;
 constexpr int ACTION_HEIGHT = 52;
 
 enum class Button { Secondary, Primary, Danger };

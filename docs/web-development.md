@@ -43,7 +43,9 @@ pio run -e simulator
 
 ### How It Works
 
-- **SDL2 window** renders the LVGL touchscreen UI (same code as firmware)
+- **SDL2 window** renders the production LVGL widgets with the desktop gray
+  palette. Drag left on Home for Cook history or right for Settings. Use
+  [the display checks](../firmware/test/ui/README.md) to capture either palette.
 - **Mongoose HTTP server** serves web UI files from `firmware/data/`
 - **WebSocket** on the same port sends simulated data using the shared protocol (`web_protocol.cpp`)
 - **Thermal model** (`sim_thermal.cpp`) supplies simplified fire, temperature and controller behavior for UI scenarios
@@ -252,5 +254,12 @@ Open lid / Close lid button sends `open` or the existing `resume` action accordi
 to the latest device state. `lidManual` identifies manual pauses and advertises
 manual-control support; older firmware can still be resumed but cannot be sent
 an unsupported Open action. Automatic detection may remain disabled throughout.
-A manual pause ends only on Close/Resume or timeout, not on a warm reading.
-Missing meat probes are normal null readings; shorts remain -1/ERR.
+A manual pause ends when you resume control or the timeout expires.
+
+### Probe readings
+
+An unplugged probe on any channel produces `null` in live telemetry and
+dashes on the dashboard. A short circuit produces `-1`, which the browser
+renders as `ERR`. Only shorts enter the probe error list. A missing pit
+reading still stops normal airflow control. A missing meat reading leaves
+its target intact so the probe can reconnect during the same session.

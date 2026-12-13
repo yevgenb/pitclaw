@@ -44,8 +44,8 @@ void ui_switch_screen(Screen screen);
 Screen ui_get_current_screen();
 
 // LVGL task handler — call from loop() to process LVGL events.
-// Time comes from the hardware/SDL clock installed by ui_init().
-void ui_handler();
+// Returns milliseconds until LVGL needs service again.
+uint32_t ui_handler();
 
 // Set callbacks for dashboard interactive elements
 void ui_set_callbacks(UiSetpointCb sp, UiMeatTargetCb meat, UiAlarmAckCb ack);

@@ -569,7 +569,7 @@ int main(int argc, char* argv[]) {
         }
 
         // SDL supplies LVGL's clock; service events in every phase.
-        lv_timer_handler();
+        const uint32_t nextUiMs = ui_handler();
 
         // Tick web server (non-blocking)
         webServer.tick();
@@ -579,7 +579,7 @@ int main(int argc, char* argv[]) {
             running = false;
         }
 
-        SDL_Delay(5);
+        SDL_Delay(LV_CLAMP(1U, nextUiMs, 5U));
     }
 
     g_model = nullptr;

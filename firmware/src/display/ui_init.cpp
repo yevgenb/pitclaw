@@ -21,6 +21,7 @@ void ui_set_touch_calibration_callback(UiTouchCalibrationCb callback) { cb_touch
 
 #ifndef SIMULATOR_BUILD
 #include <PanelLan.h>
+#include <esp_heap_caps.h>
 
 // --------------------------------------------------------------------------
 // Display driver (hardware)
@@ -28,21 +29,31 @@ void ui_set_touch_calibration_callback(UiTouchCalibrationCb callback) { cb_touch
 
 static PanelLan tft(BOARD_SC01_PLUS);
 
-// LVGL 9's lv_color_t is RGB888 regardless of the display's pixel format.
-static uint16_t draw_buf1[DISPLAY_WIDTH * 40];
-static uint16_t draw_buf2[DISPLAY_WIDTH * 40];
+// Keep both RGB565 strips in aligned, DMA-capable internal RAM.
+alignas(4) static uint16_t draw_buf1[DISPLAY_WIDTH * 40];
+alignas(4) static uint16_t draw_buf2[DISPLAY_WIDTH * 40];
+
+static void disp_flush_wait_cb(lv_display_t*) {
+    tft.waitDMA();
+    tft.endWrite();
+}
 
 static void disp_flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
     uint32_t w = area->x2 - area->x1 + 1;
     uint32_t h = area->y2 - area->y1 + 1;
 
+    // Partial buffers are redrawn before reuse. Swap once in place so the
+    // panel can read the strip directly while LVGL renders the other one.
+    lv_draw_sw_rgb565_swap(px_map, w * h);
     tft.startWrite();
-    tft.pushImage(area->x1, area->y1, w, h,
-                  reinterpret_cast<lgfx::rgb565_t*>(px_map));
-    tft.waitDMA();
-    tft.endWrite();
-
-    lv_display_flush_ready(disp);
+    tft.pushImageDMA(area->x1, area->y1, w, h,
+                     reinterpret_cast<lgfx::swap565_t*>(px_map));
+    // LVGL calls the wait callback before the next strip. Close the last
+    // transaction here so the display is idle between frames.
+    if (lv_display_flush_is_last(disp)) {
+        disp_flush_wait_cb(disp);
+        lv_display_flush_ready(disp);
+    }
 }
 
 static void touchpad_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
@@ -60,6 +71,7 @@ static void touchpad_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
 #endif // !SIMULATOR_BUILD
 
 #include "ui_styles.h"
+#include "ui_ember.h"
 #include "ui_state.h"
 #include <math.h>
 #include <initializer_list>
@@ -69,13 +81,31 @@ static lv_obj_t* scr_dashboard = nullptr;
 static lv_obj_t* scr_graph = nullptr;
 static lv_obj_t* scr_settings = nullptr;
 static Screen current_screen = Screen::DASHBOARD;
-static lv_obj_t* nav_btns[3][3] = {};
+static lv_obj_t *main_screen = nullptr, *pages = nullptr;
+static lv_obj_t* lid_progress = nullptr;
 static lv_obj_t* pit_card = nullptr;
 static lv_obj_t* meat_cards[2] = {};
+static lv_obj_t *meat_names[2] = {}, *meat_dots[2] = {}, *meat_chevrons[2] = {};
 static lv_obj_t* temp_degrees[3] = {};
 static lv_obj_t* settings_content = nullptr;
+// All three pages share a narrow, non-interactive swipe indicator.
+static constexpr int FOOTER_HEIGHT = 18;
+static constexpr int CONTENT_BOTTOM = DISPLAY_HEIGHT - FOOTER_HEIGHT;
+static constexpr int ALERT_Y = CONTENT_BOTTOM - 3 - UiStyle::ACTION_HEIGHT;
+static constexpr int PAGE_TOP = 46;
+static constexpr int PIT_TOP = 47;
+static constexpr int SETTINGS_HEIGHT = CONTENT_BOTTOM - PAGE_TOP;
+static constexpr int SETTINGS_ROW = SETTINGS_HEIGHT / 4;
+static constexpr int SETTINGS_CONTROL = SETTINGS_ROW - 14;
+static constexpr int GRAPH_LEGEND_Y = CONTENT_BOTTOM - 3 - 48;
+static constexpr int GRAPH_HEIGHT = GRAPH_LEGEND_Y - 7 - PAGE_TOP;
+static constexpr int PLOT_WIDTH = 386;
+static constexpr int PLOT_HEIGHT = GRAPH_HEIGHT - 44;
+static lv_obj_t* graph_panel = nullptr;
 static lv_obj_t* graph_legend = nullptr;
 static bool alert_active = false;
+static bool lid_notice = false;
+static lv_obj_t *pit_title = nullptr, *pit_target = nullptr, *outputs = nullptr;
 static lv_obj_t *touch_test = nullptr, *touch_dot = nullptr, *touch_coordinates = nullptr, *touch_countdown = nullptr;
 static lv_indev_t* touch_test_input = nullptr;
 static lv_timer_t* touch_test_timer = nullptr;
@@ -84,28 +114,32 @@ static unsigned touch_test_taps = 0;
 static bool touch_calibration_preview = false;
 static lv_obj_t *touch_calibration_button = nullptr, *touch_close_button = nullptr, *touch_hint = nullptr;
 
-lv_obj_t *lbl_wifi_icon = nullptr, *lbl_elapsed = nullptr, *lbl_units = nullptr;
+lv_obj_t *lbl_wifi_icon = nullptr, *lbl_elapsed = nullptr;
 lv_obj_t *lbl_pit_temp = nullptr, *lbl_setpoint = nullptr;
 lv_obj_t *lbl_meat1_temp = nullptr, *lbl_meat2_temp = nullptr;
 lv_obj_t *lbl_meat1_target = nullptr, *lbl_meat2_target = nullptr;
 lv_obj_t *lbl_meat1_est = nullptr, *lbl_meat2_est = nullptr;
-lv_obj_t *meat_edit_icons[2] = {}, *meat_target_captions[2] = {};
-lv_obj_t *bar_fan = nullptr, *bar_damper = nullptr, *lbl_fan_bar = nullptr, *lbl_damper_bar = nullptr;
+lv_obj_t* meat_progress[2] = {};
+lv_obj_t *lbl_fan_pct = nullptr, *lbl_damper_pct = nullptr;
 lv_obj_t *alert_banner = nullptr, *lbl_alert_text = nullptr, *btn_alert_ack = nullptr;
-lv_obj_t *btn_lid_action = nullptr, *lbl_lid_compact = nullptr;
-lv_obj_t *btn_lid_toggle = nullptr, *btn_lid_timeout_minus = nullptr, *btn_lid_timeout_plus = nullptr, *lbl_lid_timeout = nullptr;
-lv_obj_t *chart_temps = nullptr, *lbl_graph_title = nullptr, *lbl_graph_span = nullptr;
+lv_obj_t *lid_hint = nullptr, *lid_icon = nullptr, *lbl_lid_compact = nullptr;
+lv_obj_t *lbl_lid_enabled = nullptr, *btn_lid_toggle = nullptr, *btn_lid_timeout_minus = nullptr, *btn_lid_timeout_plus = nullptr, *lbl_lid_timeout = nullptr;
+lv_obj_t *chart_temps = nullptr, *lbl_graph_title = nullptr, *lbl_graph_target = nullptr;
+lv_obj_t *graph_target_key = nullptr, *graph_empty = nullptr;
+lv_obj_t *graph_keys[3] = {}, *graph_values[3] = {}, *graph_endpoints[3] = {};
 lv_chart_series_t *ser_pit = nullptr, *ser_meat1 = nullptr, *ser_meat2 = nullptr, *ser_setpoint = nullptr;
 lv_obj_t* graph_y_labels[5] = {};
 lv_obj_t* graph_x_labels[3] = {};
 lv_obj_t *btn_units_f = nullptr, *btn_units_c = nullptr;
 lv_obj_t *btn_fan_only = nullptr, *btn_fan_damper = nullptr, *btn_damper_pri = nullptr;
-lv_obj_t *lbl_wifi_status = nullptr, *lbl_wifi_ssid = nullptr, *lbl_wifi_ip = nullptr, *lbl_wifi_signal = nullptr;
+lv_obj_t *lbl_settings_wifi = nullptr, *lbl_wifi_status = nullptr, *lbl_wifi_ssid = nullptr, *lbl_wifi_ip = nullptr, *lbl_wifi_signal = nullptr;
 lv_obj_t *btn_wifi_action = nullptr, *lbl_wifi_action = nullptr;
 
 static lv_obj_t *modal_setpoint = nullptr, *modal_meat = nullptr, *modal_confirm = nullptr;
 static lv_obj_t *lbl_modal_sp_value = nullptr, *lbl_modal_meat_value = nullptr;
 static lv_obj_t *lbl_modal_meat_title = nullptr, *lbl_sp_range = nullptr, *lbl_meat_range = nullptr;
+static constexpr int presets[2][4] = {{225, 250, 275, 300}, {145, 165, 190, 203}};
+static lv_obj_t* preset_labels[2][4] = {};
 static lv_obj_t *lbl_confirm_title = nullptr, *lbl_confirm_msg = nullptr;
 static float modal_sp_value = 225, modal_meat_value = 195;
 static uint8_t modal_meat_probe = 1;
@@ -135,98 +169,233 @@ void ui_set_lid_callbacks(UiLidEnabledCb enabled, UiResumeLidCb resume, UiResume
 }
 void ui_set_lid_timeout_callback(UiLidTimeoutCb callback) { cb_lid_timeout = callback; }
 
-static lv_obj_t* new_screen() { return UiStyle::box(nullptr, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, COLOR_BG, 0); }
-static void nav_event_cb(lv_event_t* e) { ui_switch_screen((Screen)(uintptr_t)lv_event_get_user_data(e)); }
-static void graph_icon_draw_cb(lv_event_t* e) {
-    auto btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    lv_area_t area;
-    lv_obj_get_coords(btn, &area);
-    lv_draw_line_dsc_t line;
-    lv_draw_line_dsc_init(&line);
-    // Resolve the foreground on every draw, including selected/pressed states.
-    line.color = lv_obj_get_style_text_color(btn, LV_PART_MAIN);
-    line.width = 2;
-    line.round_start = line.round_end = true;
-    const int segments[][4] = {
-        {0, 0, 0, 16}, {0, 16, 18, 16},
-        {3, 12, 7, 6}, {7, 6, 11, 9}, {11, 9, 17, 2}
-    };
-    for (const auto& segment : segments) {
-        line.p1 = {area.x1 + 30 + segment[0], area.y1 + 18 + segment[1]};
-        line.p2 = {area.x1 + 30 + segment[2], area.y1 + 18 + segment[3]};
-        lv_draw_line(lv_event_get_layer(e), &line);
-    }
-}
-static void create_nav_bar(lv_obj_t* parent, uint8_t index) {
-    // Separate rounded controls share the cards' outer margins and gutter.
-    constexpr int nav_width = DISPLAY_WIDTH - 2 * UiStyle::SPACE;
-    constexpr int button_space = nav_width - 2 * UiStyle::SPACE;
-    auto nav = UiStyle::box(parent, UiStyle::SPACE, UiStyle::NAV_TOP, nav_width, UiStyle::NAV_HEIGHT, COLOR_BG, 0);
-    const char* labels[] = {LV_SYMBOL_HOME " Home", "Graph", LV_SYMBOL_SETTINGS " Settings"};
+// A single horizontally snapping viewport keeps native vertical scrolling in Settings.
+static lv_obj_t* create_page(int column) {
+    auto page = lv_tileview_add_tile(pages, column, 0, LV_DIR_HOR);
+    lv_obj_remove_style_all(page);
+    lv_obj_set_size(page, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    lv_obj_set_pos(page, column * DISPLAY_WIDTH, 0);
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(page, COLOR_BG, 0);
+    // The markers show page position. Swipes work across the whole screen.
+    constexpr int dotSize = 5, activeWidth = 16, gap = 6;
+    int x = (DISPLAY_WIDTH - activeWidth - 2 * (dotSize + gap)) / 2;
     for (int i = 0; i < 3; ++i) {
-        const int left = i * button_space / 3;
-        const int right = (i + 1) * button_space / 3;
-        auto btn = UiStyle::button(nav, labels[i], left + i * UiStyle::SPACE, 0, right - left, UiStyle::NAV_HEIGHT);
-        lv_obj_set_style_bg_color(btn, COLOR_CARD_BG, 0);
-        if (i == 1) {
-            auto label = lv_obj_get_child(btn, 0);
-            lv_obj_set_width(label, LV_SIZE_CONTENT);
-            lv_obj_align(label, LV_ALIGN_CENTER, 13, 0);
-            lv_obj_add_event_cb(btn, graph_icon_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-        }
-        lv_obj_add_event_cb(btn, nav_event_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)i);
-        nav_btns[index][i] = btn;
-        UiStyle::selected(btn, i == index);
+        const int width = i == column ? activeWidth : dotSize;
+        auto dot = UiStyle::box(page, x, CONTENT_BOTTOM + (FOOTER_HEIGHT - dotSize) / 2,
+                                width, dotSize, i == column ? COLOR_ORANGE : lv_color_hex(0x68686D), 3);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        x += width + gap;
     }
+    return page;
 }
-static void update_nav_highlight(Screen screen) {
-    for (auto& row : nav_btns) for (int i = 0; i < 3; ++i) UiStyle::selected(row[i], i == (int)screen);
+
+static void page_changed(lv_event_t*) {
+    auto page = lv_tileview_get_tile_active(pages);
+    current_screen = page == scr_graph ? Screen::GRAPH :
+                     page == scr_settings ? Screen::SETTINGS : Screen::DASHBOARD;
+    ui_refresh_alert_layout();
+}
+
+static void page_scroll_begin(lv_event_t* event) {
+    // A finger drag has no animation. Only adjust the horizontal snap on release.
+    if (auto snap = lv_event_get_scroll_anim(event))
+        lv_anim_set_duration(snap, lv_anim_speed_clamped(1000, 150, 280));
+}
+
+static void refresh_plot_cache();
+static bool plot_valid = false;
+
+// Only two tiles can be visible during a horizontal drag. Render each once,
+// then move the pictures instead of running every widget's draw code for
+// each LCD strip. The tileview still handles input, snapping and nested lists.
+namespace Swipe {
+static lv_obj_t* surface;
+static lv_draw_buf_t frames[2];
+static lv_obj_t* cached[2];
+static int offset;
+static uint32_t lastMove;
+
+static bool allocate() {
+    constexpr size_t size = DISPLAY_WIDTH * DISPLAY_HEIGHT * sizeof(uint16_t);
+#ifdef SIMULATOR_BUILD
+    alignas(16) static uint8_t pixels[2 * size];
+#else
+    auto pixels = static_cast<uint8_t*>(heap_caps_malloc(2 * size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!pixels) return false;
+#endif
+    for (int i = 0; i < 2; ++i) {
+        if (lv_draw_buf_init(&frames[i], DISPLAY_WIDTH, DISPLAY_HEIGHT, LV_COLOR_FORMAT_RGB565,
+                             LV_STRIDE_AUTO, pixels + i * size, size) != LV_RESULT_OK) {
+#ifndef SIMULATOR_BUILD
+            heap_caps_free(pixels);
+#endif
+            return false;
+        }
+    }
+    return true;
+}
+
+static void reset() {
+    cached[0] = cached[1] = nullptr;
+    if (surface) lv_obj_add_flag(surface, LV_OBJ_FLAG_HIDDEN);
+}
+
+static bool capture(int index, lv_obj_t* tile) {
+    if (cached[index] == tile) return true;
+    if (lv_snapshot_take_to_draw_buf(tile, LV_COLOR_FORMAT_RGB565, &frames[index]) != LV_RESULT_OK)
+        return false;
+    cached[index] = tile;
+    return true;
+}
+
+// Prepare at most one expensive image per idle pass. Home participates in
+// every swipe. Keep the other buffer free for either neighboring page.
+static void warm(lv_timer_t*) {
+    if (lv_screen_active() != main_screen || lv_obj_is_scrolling(pages) ||
+        lv_obj_is_scrolling(settings_content) || lv_tick_elaps(lastMove) < 120) return;
+    for (auto input = lv_indev_get_next(nullptr); input; input = lv_indev_get_next(input))
+        if (lv_indev_get_state(input) == LV_INDEV_STATE_PRESSED) return;
+    if (!cached[0]) capture(0, scr_dashboard);
+    else if (!plot_valid && !lv_obj_has_flag(chart_temps, LV_OBJ_FLAG_HIDDEN)) refresh_plot_cache();
+}
+
+static void prepare(lv_event_t*) {
+    const int x = lv_obj_get_scroll_x(pages);
+    if (lv_screen_active() != main_screen || x <= 0 || x >= 2 * DISPLAY_WIDTH ||
+        x == DISPLAY_WIDTH || !lv_obj_is_scrolling(pages) || lv_tick_elaps(lastMove) > 100) {
+        if (cached[1]) reset();
+        return;
+    }
+    if (!capture(0, scr_dashboard) || !capture(1, x > DISPLAY_WIDTH ? scr_graph : scr_settings)) {
+        reset();
+        return;
+    }
+    offset = DISPLAY_WIDTH - x;
+    lv_obj_remove_flag(surface, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void draw(lv_event_t* event) {
+    auto layer = lv_event_get_layer(event);
+    const auto& strip = layer->buf_area;
+    for (int i = 0; i < 2; ++i) {
+        const int left = i == 0 ? offset : offset + (offset < 0 ? DISPLAY_WIDTH : -DISPLAY_WIDTH);
+        // This opaque, full-screen surface is the first object in the strip.
+        // Copy its visible spans directly on the panel. SDL can also use a
+        // 32-bit display, in which case LVGL handles the color conversion.
+        if (layer->color_format == LV_COLOR_FORMAT_RGB565 && !layer->draw_task_head) {
+            const int x1 = LV_MAX(left, strip.x1);
+            const int x2 = LV_MIN(left + DISPLAY_WIDTH - 1, strip.x2);
+            if (x2 < x1) continue;
+            const lv_area_t from = {x1 - left, strip.y1, x2 - left, strip.y2};
+            const lv_area_t to = {x1 - strip.x1, 0, x2 - strip.x1, strip.y2 - strip.y1};
+            lv_draw_buf_copy(layer->draw_buf, &to, &frames[i], &from);
+        } else {
+            lv_draw_image_dsc_t image;
+            lv_draw_image_dsc_init(&image);
+            const lv_area_t area = {left, 0, left + DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1};
+            image.src = &frames[i];
+            lv_draw_image(layer, &image, &area);
+        }
+    }
+    lv_event_stop_processing(event);
+}
+
+static void init() {
+    if (!allocate()) return; // The live tileview remains usable without PSRAM.
+    surface = UiStyle::box(main_screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, COLOR_BG, 0);
+    lv_obj_remove_flag(surface, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(surface, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(surface, draw, static_cast<lv_event_code_t>(LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS), nullptr);
+    lv_obj_add_event_cb(pages, [](lv_event_t*) { lastMove = lv_tick_get(); }, LV_EVENT_SCROLL, nullptr);
+    lv_display_add_event_cb(lv_obj_get_display(pages), prepare, LV_EVENT_REFR_START, nullptr);
+    lv_timer_create(warm, 120, nullptr);
+}
+} // namespace Swipe
+
+void ui_invalidate_dashboard() {
+    // Finish an in-flight swipe with a consistent pair. The live widgets
+    // underneath are updated immediately and reappear as soon as it settles.
+    if (!Swipe::cached[1]) Swipe::cached[0] = nullptr;
+}
+
+// LVGL advances include side bearings. Align the visible digits and degree
+// glyph as one reading, including when a narrow "1" is first or last.
+static void position_reading(lv_obj_t* value, lv_obj_t* degree, bool connected,
+                             int center, int y, const lv_font_t* font) {
+    const bool large = font == &ember_digits_66;
+    const auto small = large ? &ember_digits_38 : &ember_symbols;
+    const int spacing = large ? -3 : -1;
+    const char* text = lv_label_get_text(value);
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, spacing, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_font_glyph_dsc_t first{}, last{}, mark{};
+    lv_font_get_glyph_dsc(font, &first, text[0], text[1]);
+    lv_font_get_glyph_dsc(font, &last, text[strlen(text) - 1], 0);
+    lv_font_get_glyph_dsc(small, &mark, 0xB0, 0);
+    const int right = size.x - last.adv_w + last.ofs_x + last.box_w;
+    const int gap = large ? 4 : 3;
+    const int width = right - first.ofs_x + (connected ? gap + mark.box_w : 0);
+    const int x = center - width / 2 - first.ofs_x;
+    lv_obj_set_style_text_font(value, font, 0);
+    lv_obj_set_style_text_letter_space(value, spacing, 0);
+    lv_obj_set_width(value, size.x);
+    lv_obj_set_pos(value, x, y);
+    if (!connected) {
+        lv_obj_add_flag(degree, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    const int digit_top = font->line_height - font->base_line - last.ofs_y - last.box_h;
+    const int degree_top = small->line_height - small->base_line - mark.ofs_y - mark.box_h;
+    lv_obj_set_style_text_font(degree, small, 0);
+    lv_obj_set_pos(degree, x + right + gap - mark.ofs_x, y + digit_top - degree_top);
+    lv_obj_remove_flag(degree, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Change the appearance without disabling the card. A target can be set
+// before the probe is plugged in.
+void ui_set_meat_connected(unsigned index, bool connected) {
+    const auto color = index == 0 ? COLOR_MEAT1 : COLOR_MEAT2;
+    auto target = index == 0 ? lbl_meat1_target : lbl_meat2_target;
+    auto estimate = index == 0 ? lbl_meat1_est : lbl_meat2_est;
+    lv_obj_set_style_bg_opa(meat_dots[index], connected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_text_color(meat_names[index], connected ? color : COLOR_TEXT_MUTED, 0);
+    for (auto label : {target, meat_chevrons[index]})
+        lv_obj_set_style_text_color(label, connected ? COLOR_TEXT_MUTED : COLOR_TEXT_IDLE, 0);
+    lv_obj_set_flag(estimate, LV_OBJ_FLAG_HIDDEN, !connected);
 }
 
 void ui_refresh_temperature_layout() {
     lv_obj_t* values[] = {lbl_pit_temp, lbl_meat1_temp, lbl_meat2_temp};
+    const bool compact = alert_active && !lid_notice;
     for (int i = 0; i < 3; ++i) {
         auto value = values[i];
         auto degree = temp_degrees[i];
         if (!value || !degree) continue;
-        const auto font = i == 0 ? &lv_font_montserrat_48 :
-                          alert_active ? &lv_font_montserrat_24 : &lv_font_montserrat_36;
-        const auto small = i == 0 ? &lv_font_montserrat_24 : &lv_font_montserrat_18;
-        lv_point_t number_size, degree_size;
-        lv_text_get_size(&number_size, lv_label_get_text(value), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        lv_text_get_size(&degree_size, "\xC2\xB0", small, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        const bool connected = ui_state.connected[i];
-        const int suffix_width = connected ? degree_size.x + 2 : 0;
-        const int x = i == 0 ? 12 + (198 - number_size.x - suffix_width) / 2 : 14;
-        const int y = i == 0 ? (alert_active ? 36 : 69) : (alert_active ? 29 : 36);
-        lv_obj_set_style_text_font(value, font, 0);
-        lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_LEFT, 0);
-        lv_obj_set_width(value, number_size.x);
-        lv_obj_set_pos(value, x, y);
-        // Position from the layout state, without reading stale LVGL coordinates.
-        const int raised_offset = i == 0 ? 3 : (alert_active ? -2 : 1);
-        lv_obj_set_pos(degree, x + number_size.x + 2, y + raised_offset);
-        lv_obj_set_style_text_color(degree, lv_obj_get_style_text_color(value, LV_PART_MAIN), 0);
-        if (connected) lv_obj_remove_flag(degree, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(degree, LV_OBJ_FLAG_HIDDEN);
+        const int y = i ? (compact ? 34 : 45) : (compact ? 65 : 89);
+        const auto font = i ? (compact ? &ember_digits_38 : &ember_digits_44)
+                            : (compact ? &ember_digits_44 : &ember_digits_66);
+        position_reading(value, degree, ui_state.connected[i], i ? 57 : 115, y, font);
     }
 }
 
 static bool modal_open(lv_obj_t* obj) { return obj && !lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN); }
 void ui_refresh_alert_layout() {
     if (!alert_banner) return;
-    auto active = lv_screen_active();
-    bool main = active == scr_dashboard || active == scr_graph || active == scr_settings;
-    if (!alert_active || !main) lv_obj_add_flag(alert_banner, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_remove_flag(alert_banner, LV_OBJ_FLAG_HIDDEN);
+    const bool main = lv_screen_active() == main_screen;
     bool editing = modal_open(modal_setpoint) || modal_open(modal_meat) || modal_open(modal_confirm);
+    // The Home countdown and hold prompt already indicate a pause.
+    if (!alert_active || !main || (lid_notice && current_screen == Screen::DASHBOARD && !editing))
+        lv_obj_add_flag(alert_banner, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(alert_banner, LV_OBJ_FLAG_HIDDEN);
     if (lbl_lid_compact) {
         if (main && !editing && ui_state.lidOpen) lv_obj_remove_flag(lbl_lid_compact, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(lbl_lid_compact, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_x(lbl_lid_compact, active == scr_graph ? 284 : active == scr_settings ? 188 : 340);
+        lv_obj_set_x(lbl_lid_compact, current_screen == Screen::DASHBOARD ? 340 : 194);
     }
     // A modal leaves a full-width alarm row above it. Silence stays accessible.
-    lv_obj_set_y(alert_banner, editing ? 4 : 208);
+    lv_obj_set_y(alert_banner, editing ? 4 : ALERT_Y);
     for (auto m : {modal_setpoint, modal_meat, modal_confirm}) {
         if (!m) continue;
         auto card = lv_obj_get_child(m, 0);
@@ -235,26 +404,42 @@ void ui_refresh_alert_layout() {
     }
     if (alert_active && main) lv_obj_move_foreground(alert_banner);
 }
-void ui_layout_alert(bool active) {
-    if (alert_active != active) {
+static void layout_dashboard(bool compact) {
+    const int bottom = compact ? ALERT_Y - 4 : CONTENT_BOTTOM;
+    const int statusY = bottom - 22;
+    lv_obj_set_height(pit_card, bottom - PIT_TOP);
+    lv_obj_set_y(pit_title, compact ? 35 : 55);
+    const int targetWidth = compact ? 106 : 122;
+    lv_obj_set_width(pit_target, targetWidth);
+    // Center the 34 px pill on the dial's rounded ends in both layouts.
+    lv_obj_set_pos(pit_target, 115 - targetWidth / 2, compact ? 124 : 169);
+    lv_obj_set_y(outputs, statusY - 12);
+    lv_obj_set_y(lid_hint, statusY - PIT_TOP - ember_text.line_height / 2);
+    lv_obj_set_y(lid_icon, statusY - PIT_TOP - ember_symbols.line_height / 2);
+    lv_obj_set_y(lid_progress, bottom - PIT_TOP - 8);
+    const int cardHeight = compact ? 73 : 100;
+    for (int i = 0; i < 2; ++i) {
+        lv_obj_set_height(meat_cards[i], cardHeight);
+        lv_obj_set_y(meat_cards[i], 49 + i * (cardHeight + 8));
+        lv_obj_set_y(meat_progress[i], compact ? 56 : 73);
+        lv_obj_set_y(i == 0 ? lbl_meat1_est : lbl_meat2_est, compact ? 33 : 45);
+    }
+    ui_refresh_temperature_layout();
+}
+
+void ui_layout_alert(bool active, bool lidOnly) {
+    if (alert_active != active || lid_notice != lidOnly) {
+        Swipe::reset();
         alert_active = active;
-        lv_obj_set_height(pit_card, active ? 136 : 190);
-        // Pit title is child 0, edit icon 1, value 2, target 3.
-        lv_obj_set_y(lv_obj_get_child(pit_card, 0), active ? 10 : 18);
-        lv_obj_set_y(lbl_setpoint, active ? 102 : 156);
-        lv_obj_t* targets[] = {lbl_meat1_target, lbl_meat2_target};
-        for (int i = 0; i < 2; ++i) {
-            lv_obj_set_height(meat_cards[i], active ? 64 : 91);
-            lv_obj_set_y(meat_cards[i], 64 + i * (active ? 72 : 99));
-            lv_obj_set_y(meat_target_captions[i], active ? 23 : 32);
-            lv_obj_set_y(targets[i], active ? 42 : 54);
-        }
-        ui_refresh_temperature_layout();
-        if (settings_content) lv_obj_set_height(settings_content, active ? 158 : 214);
+        lid_notice = lidOnly;
+        layout_dashboard(active && !lidOnly);
+        const int reserved = active ? CONTENT_BOTTOM - ALERT_Y + 4 : 0;
+        if (settings_content) lv_obj_set_height(settings_content, SETTINGS_HEIGHT - reserved);
         if (chart_temps) {
-            lv_obj_set_height(chart_temps, active ? 112 : 168);
-            for (auto x : graph_x_labels) lv_obj_set_y(x, active ? 156 : 212);
-            lv_obj_set_y(graph_legend, active ? 180 : 236);
+            lv_obj_set_height(graph_panel, GRAPH_HEIGHT - reserved);
+            lv_obj_set_height(chart_temps, PLOT_HEIGHT - reserved);
+            lv_obj_set_y(graph_legend, GRAPH_LEGEND_Y - reserved);
+            lv_chart_set_div_line_count(chart_temps, active ? 3 : 5, 0);
             ui_graph_refresh_layout();
         }
     }
@@ -277,18 +462,38 @@ static void hide_modal(lv_obj_t* obj) {
 }
 
 static void update_sp_modal_display() {
-    if (lbl_modal_sp_value) UiStyle::text_fmt(lbl_modal_sp_value, "%.0f\xC2\xB0%s", ui_display_temp(modal_sp_value), ui_unit_suffix());
-    if (lbl_sp_range) UiStyle::text_fmt(lbl_sp_range, "%.0f - %.0f\xC2\xB0%s  |  Hold for 5\xC2\xB0 steps", ui_display_temp(100), ui_display_temp(500), ui_unit_suffix());
+    if (lbl_modal_sp_value) UiStyle::text_fmt(lbl_modal_sp_value, "%.0f°", ui_display_temp(modal_sp_value));
+    if (lbl_sp_range) UiStyle::text_fmt(lbl_sp_range, "%.0f - %.0f°  |  Hold for 5° steps", ui_display_temp(100), ui_display_temp(500));
 }
 static void update_meat_modal_display() {
     if (lbl_modal_meat_value) {
-        UiStyle::text_fmt(lbl_modal_meat_value, "%.0f\xC2\xB0%s", ui_display_temp(modal_meat_value), ui_unit_suffix());
-        lv_obj_set_style_text_color(lbl_modal_meat_value, modal_meat_probe == 1 ? COLOR_RED : COLOR_BLUE, 0);
+        UiStyle::text_fmt(lbl_modal_meat_value, "%.0f°", ui_display_temp(modal_meat_value));
+        lv_obj_set_style_text_color(lbl_modal_meat_value, modal_meat_probe == 1 ? COLOR_MEAT1 : COLOR_MEAT2, 0);
     }
     if (lbl_modal_meat_title) UiStyle::text_fmt(lbl_modal_meat_title, "Meat %u target", modal_meat_probe);
-    if (lbl_meat_range) UiStyle::text_fmt(lbl_meat_range, "%.0f - %.0f\xC2\xB0%s  |  Hold for 5\xC2\xB0 steps", ui_display_temp(100), ui_display_temp(212), ui_unit_suffix());
+    if (lbl_meat_range) UiStyle::text_fmt(lbl_meat_range, "%.0f - %.0f°  |  Hold for 5° steps", ui_display_temp(100), ui_display_temp(212));
 }
-void ui_refresh_editors() { update_sp_modal_display(); update_meat_modal_display(); }
+void ui_refresh_editors() {
+    update_sp_modal_display();
+    update_meat_modal_display();
+    for (int row = 0; row < 2; ++row) {
+        for (int i = 0; i < 4; ++i) {
+            if (preset_labels[row][i])
+                UiStyle::text_fmt(preset_labels[row][i], "%.0f°", ui_display_temp(presets[row][i]));
+        }
+    }
+}
+
+static void select_preset(lv_event_t* event) {
+    const int value = int(intptr_t(lv_event_get_user_data(event)));
+    if (modal_open(modal_meat)) {
+        modal_meat_value = value;
+        update_meat_modal_display();
+    } else {
+        modal_sp_value = value;
+        update_sp_modal_display();
+    }
+}
 static float adjusted_value(float original, int direction, lv_event_t* e, float maximum) {
     float step = e && lv_event_get_code(e) == LV_EVENT_LONG_PRESSED_REPEAT ? 5 : 1;
     float value = roundf(ui_display_temp(original)) + direction * step;
@@ -318,9 +523,6 @@ static void meat_clear_cb(lv_event_t*) {
     hide_modal(modal_meat);
     if (cb_meat_target) cb_meat_target(modal_meat_probe, 0);
 }
-static void pit_card_click_cb(lv_event_t*) {
-    modal_sp_value = ui_state.setpoint; update_sp_modal_display(); show_modal(modal_setpoint);
-}
 static void open_meat(uint8_t probe) {
     modal_meat_probe = probe;
     modal_meat_value = ui_state.targets[probe - 1] > 0 ? ui_state.targets[probe - 1] : 195;
@@ -337,15 +539,20 @@ static lv_obj_t* modal_action(lv_obj_t* card, const char* text, int x, int w, Bu
 static void create_temperature_modal(bool meat) {
     auto overlay = create_modal_overlay();
     auto card = UiStyle::box(overlay, 32, 32, 416, 256, COLOR_CARD_BG, UiStyle::DIALOG_RADIUS);
-    auto title = UiStyle::label(card, meat ? "Meat 1 target" : "Pit setpoint", 16, 18, &lv_font_montserrat_24, COLOR_TEXT, 384, LV_TEXT_ALIGN_CENTER);
-    auto minus = UiStyle::button(card, "-1", 20, 70, 76, 64, Button::Secondary, &lv_font_montserrat_24);
-    auto value = UiStyle::label(card, "", 108, 81, &lv_font_montserrat_36, COLOR_ORANGE, 200, LV_TEXT_ALIGN_CENTER);
-    auto plus = UiStyle::button(card, "+1", 320, 70, 76, 64, Button::Secondary, &lv_font_montserrat_24);
+    auto title = UiStyle::label(card, meat ? "Meat 1 target" : "Pit target", 16, 10, &lv_font_montserrat_18, COLOR_TEXT, 384, LV_TEXT_ALIGN_CENTER);
+    auto minus = UiStyle::button(card, "-1", 16, 39, 80, 60, Button::Secondary, &lv_font_montserrat_24);
+    auto value = UiStyle::label(card, "", 108, 54, &ember_digits_38, COLOR_ORANGE, 200, LV_TEXT_ALIGN_CENTER);
+    auto plus = UiStyle::button(card, "+1", 320, 39, 80, 60, Button::Secondary, &lv_font_montserrat_24);
     for (auto code : {LV_EVENT_SHORT_CLICKED, LV_EVENT_LONG_PRESSED_REPEAT}) {
         lv_obj_add_event_cb(minus, meat ? meat_minus_cb : sp_minus_cb, code, nullptr);
         lv_obj_add_event_cb(plus, meat ? meat_plus_cb : sp_plus_cb, code, nullptr);
     }
-    auto range = UiStyle::label(card, "", 16, 146, &lv_font_montserrat_16, COLOR_TEXT_DIM, 384, LV_TEXT_ALIGN_CENTER);
+    auto range = UiStyle::label(card, "", 16, 104, &lv_font_montserrat_14, COLOR_TEXT_DIM, 384, LV_TEXT_ALIGN_CENTER);
+    for (int i = 0; i < 4; ++i) {
+        auto btn = UiStyle::button(card, "", 16 + 98 * i, 127, 90, 44, Button::Secondary, &ember_text);
+        preset_labels[meat][i] = lv_obj_get_child(btn, 0);
+        lv_obj_add_event_cb(btn, select_preset, LV_EVENT_CLICKED, reinterpret_cast<void*>(intptr_t(presets[meat][i])));
+    }
     if (meat) {
         modal_meat = overlay; lbl_modal_meat_title = title; lbl_modal_meat_value = value; lbl_meat_range = range;
         modal_action(card, "Clear", 16, 120, Button::Secondary, meat_clear_cb);
@@ -377,64 +584,153 @@ static void create_confirm_modal() {
 }
 
 static void alert_tap_cb(lv_event_t*) { if (cb_alarm_ack) cb_alarm_ack(); }
-static void lid_action_click(lv_event_t*) {
-    if (ui_state.lidOpen) { if (cb_lid_resume) cb_lid_resume(); }
-    else if (cb_lid_open) cb_lid_open();
+// Only a stationary hold on the dial toggles airflow. LVGL keeps the regular
+// long-press timing for the repeat controls in the temperature editors.
+static constexpr uint32_t LID_HOLD_MS = 850;
+static void dial_touch(lv_event_t* event) {
+    static lv_point_t origin;
+    static uint32_t started;
+    static bool tracking, wasOpen, onLidRow;
+    const auto code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) {
+        lv_indev_get_point(lv_event_get_indev(event), &origin);
+        // The area below the setpoint pill is hold-only, including the icon
+        // and padding. Use the actual pill bounds in both alarm layouts.
+        lv_area_t pill;
+        lv_obj_get_coords(pit_target, &pill);
+        onLidRow = origin.y > pill.y2;
+        started = lv_tick_get();
+        wasOpen = ui_state.lidOpen;
+        tracking = current_screen == Screen::DASHBOARD && !lv_obj_is_scrolling(pages);
+    } else if (code == LV_EVENT_PRESSING && tracking) {
+        auto input = lv_event_get_indev(event);
+        lv_point_t point;
+        lv_indev_get_point(input, &point);
+        const uint32_t elapsed = lv_tick_elaps(started);
+        if (lv_indev_get_scroll_obj(input) || abs(point.x - origin.x) > 12 ||
+            abs(point.y - origin.y) > 12 || wasOpen != ui_state.lidOpen) {
+            tracking = false;
+        } else if (elapsed >= LID_HOLD_MS) {
+            tracking = false;
+            auto action = wasOpen ? cb_lid_resume : cb_lid_open;
+            if (action) action();
+        } else if (elapsed >= 150) {
+            lv_bar_set_value(lid_progress, elapsed * 100 / LID_HOLD_MS, LV_ANIM_OFF);
+            lv_obj_remove_flag(lid_progress, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (!tracking) lv_obj_add_flag(lid_progress, LV_OBJ_FLAG_HIDDEN);
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        lv_obj_add_flag(lid_progress, LV_OBJ_FLAG_HIDDEN);
+        if (code == LV_EVENT_PRESS_LOST) tracking = false;
+    } else if (code == LV_EVENT_SHORT_CLICKED && tracking && !onLidRow) {
+        modal_sp_value = ui_state.setpoint;
+        update_sp_modal_display();
+        show_modal(modal_setpoint);
+    }
 }
 static void lid_toggle_click(lv_event_t*) { if (cb_lid_enabled) cb_lid_enabled(!ui_state.lidEnabled); }
 static void lid_timeout_click(lv_event_t* e) {
     const int next = ui_state.lidTimeoutSeconds + int(intptr_t(lv_event_get_user_data(e)));
     if (cb_lid_timeout && isValidLidTimeoutSeconds(next)) cb_lid_timeout(next);
 }
-static lv_obj_t* output_bar(lv_obj_t* parent, int x, int width, lv_color_t color) {
-    auto bar = lv_bar_create(parent); lv_obj_remove_style_all(bar);
-    lv_obj_set_pos(bar, x, 45); lv_obj_set_size(bar, width, 6);
-    lv_obj_set_style_bg_color(bar, COLOR_BAR_BG, LV_PART_MAIN); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(bar, color, LV_PART_INDICATOR); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(bar, 3, LV_PART_MAIN); lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
+static lv_obj_t* probe_progress(lv_obj_t* parent, lv_color_t color) {
+    auto bar = lv_bar_create(parent);
+    lv_obj_remove_style_all(bar);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_x(bar, 112);
+    lv_obj_set_size(bar, 98, 5);
+    lv_obj_set_style_bg_color(bar, lv_color_mix(color, COLOR_CARD_BG, 41), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, color, LV_PART_INDICATOR);
+    for (auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, part);
+        lv_obj_set_style_radius(bar, 3, part);
+    }
     return bar;
 }
+
+static lv_obj_t* output_reading(int x, const char* icon, const char* name) {
+    UiStyle::label(outputs, icon, x, 4, &ember_caption, COLOR_TEXT_MUTED);
+    auto label = UiStyle::label(outputs, name, x + 18, 4, &ember_text, COLOR_TEXT_MUTED);
+    auto percent = UiStyle::label(outputs, "0%", 0, 0, &ember_text, COLOR_TEXT);
+    lv_obj_align_to(percent, label, LV_ALIGN_OUT_RIGHT_MID, 5, 0);
+    return percent;
+}
+
 static void create_dashboard_screen() {
-    scr_dashboard = new_screen();
-    auto header = UiStyle::box(scr_dashboard, 0, 0, 480, 56, COLOR_NAV_BG, 0);
-    lbl_wifi_icon = UiStyle::label(header, LV_SYMBOL_WIFI, 12, 20, &lv_font_montserrat_16, COLOR_GREEN);
-    btn_lid_action = UiStyle::button(header, "Open lid", 40, 4, 104, 48, Button::Secondary, &lv_font_montserrat_16);
-    lv_obj_add_event_cb(btn_lid_action, lid_action_click, LV_EVENT_CLICKED, nullptr);
-    lbl_elapsed = UiStyle::label(header, "00:00:00", 150, 2, &lv_font_montserrat_24, COLOR_TEXT, 188, LV_TEXT_ALIGN_CENTER);
-    lbl_units = UiStyle::label(header, "\xC2\xB0" "F", 428, 5, &lv_font_montserrat_18, COLOR_TEXT_DIM, 40, LV_TEXT_ALIGN_RIGHT);
-    lbl_lid_compact = UiStyle::label(lv_layer_top(), "", 340, 1, &lv_font_montserrat_14, COLOR_ORANGE, 84, LV_TEXT_ALIGN_CENTER);
+    main_screen = UiStyle::box(nullptr, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, COLOR_BG, 0);
+    pages = lv_tileview_create(main_screen);
+    lv_obj_remove_style_all(pages);
+    lv_obj_set_size(pages, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    lv_obj_set_scrollbar_mode(pages, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_remove_flag(pages, LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_set_scroll_snap_y(pages, LV_SCROLL_SNAP_NONE);
+    scr_settings = create_page(0);
+    scr_dashboard = create_page(1);
+    scr_graph = create_page(2);
+    lv_obj_add_event_cb(pages, page_changed, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_add_event_cb(pages, page_scroll_begin, LV_EVENT_SCROLL_BEGIN, nullptr);
+    auto header = UiStyle::box(scr_dashboard, 0, 0, 480, PIT_TOP, COLOR_BG, 0);
+    UiStyle::label(header, Ember::Flame, 17, 13, &ember_symbols, COLOR_ORANGE);
+    UiStyle::label(header, "Pit", 43, 11, &ember_symbols);
+    UiStyle::label(header, "Claw", 69, 11, &ember_symbols, COLOR_ORANGE);
+    UiStyle::label(header, Ember::Timer, 190, 13, &ember_symbols, COLOR_TEXT_DIM);
+    lbl_elapsed = UiStyle::label(header, "00:00:00", 216, 16, Ember::timerFont());
+    lbl_wifi_icon = UiStyle::label(header, Ember::Wifi, 443, 13, &ember_symbols, COLOR_TEXT_DIM);
+    lbl_lid_compact = UiStyle::label(lv_layer_top(), "", 340, 1, &lv_font_montserrat_14, COLOR_LID_PAUSE, 84, LV_TEXT_ALIGN_CENTER);
     lv_obj_add_flag(lbl_lid_compact, LV_OBJ_FLAG_HIDDEN);
-    lbl_fan_bar = UiStyle::label(header, "Fan 0%", 160, 36, &lv_font_montserrat_14, COLOR_TEXT_DIM);
-    bar_fan = output_bar(header, 230, 44, COLOR_GREEN);
-    lbl_damper_bar = UiStyle::label(header, "Damper 0%", 290, 36, &lv_font_montserrat_14, COLOR_TEXT_DIM);
-    bar_damper = output_bar(header, 394, 74, COLOR_PURPLE);
-    pit_card = UiStyle::card(scr_dashboard, 8, 64, 228, 190, COLOR_ORANGE);
-    lv_obj_add_event_cb(pit_card, pit_card_click_cb, LV_EVENT_CLICKED, nullptr);
-    UiStyle::label(pit_card, "Pit", 16, 18, &lv_font_montserrat_18, COLOR_ORANGE, 190, LV_TEXT_ALIGN_CENTER);
-    UiStyle::label(pit_card, LV_SYMBOL_EDIT, 196, 10, &lv_font_montserrat_14, COLOR_TEXT_DIM);
-    lbl_pit_temp = UiStyle::label(pit_card, "---", 12, 69, &lv_font_montserrat_48, COLOR_ORANGE, 198, LV_TEXT_ALIGN_CENTER);
-    lbl_setpoint = UiStyle::label(pit_card, "", 12, 156, &lv_font_montserrat_18, COLOR_TEXT_DIM, 198, LV_TEXT_ALIGN_CENTER);
+
+    pit_card = UiStyle::box(scr_dashboard, 5, PIT_TOP, 230, 0, COLOR_BG);
+    lv_obj_set_style_bg_color(pit_card, COLOR_CARD_BG, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(pit_card, Ember::drawDial, LV_EVENT_DRAW_MAIN, nullptr);
+    for (auto code : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED,
+                      LV_EVENT_PRESS_LOST, LV_EVENT_SHORT_CLICKED})
+        lv_obj_add_event_cb(pit_card, dial_touch, code, nullptr);
+    pit_title = UiStyle::label(pit_card, "PIT", 0, 0, &ember_text, COLOR_ORANGE, 230, LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_style_text_letter_space(pit_title, 2, 0);
+    lbl_pit_temp = UiStyle::label(pit_card, "---", 0, 0, &ember_digits_66);
+    temp_degrees[0] = UiStyle::label(pit_card, "°", 0, 0, &ember_digits_38);
+    pit_target = UiStyle::box(pit_card, 0, 0, 0, 34, COLOR_SETPOINT_BG, 17);
+    lv_obj_remove_flag(pit_target, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(pit_target, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pit_target, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(pit_target, 8, 0);
+    lbl_setpoint = UiStyle::label(pit_target, "", 0, 0, &ember_text);
+    UiStyle::label(pit_target, Ember::Pencil, 0, 0, &ember_caption, COLOR_TEXT_DIM);
+
     for (int i = 0; i < 2; ++i) {
-        auto card = UiStyle::card(scr_dashboard, 244, 64 + i * 99, 228, 91, i == 0 ? COLOR_RED : COLOR_BLUE);
+        const auto color = i == 0 ? COLOR_MEAT1 : COLOR_MEAT2;
+        auto card = UiStyle::box(scr_dashboard, 244, 0, 224, 0, COLOR_CARD_BG, 14);
         meat_cards[i] = card;
+        lv_obj_set_style_bg_color(card, COLOR_NAV_KEY, LV_STATE_PRESSED);
         lv_obj_add_event_cb(card, i == 0 ? meat1_card_click_cb : meat2_card_click_cb, LV_EVENT_CLICKED, nullptr);
-        UiStyle::label(card, i == 0 ? "Meat 1" : "Meat 2", 14, 9, &lv_font_montserrat_16, COLOR_TEXT_DIM);
-        meat_edit_icons[i] = UiStyle::label(card, LV_SYMBOL_EDIT, 196, 10, &lv_font_montserrat_14, COLOR_TEXT_DIM);
-        auto temp = UiStyle::label(card, "---", 14, 36, &lv_font_montserrat_36, i == 0 ? COLOR_RED : COLOR_BLUE);
-        meat_target_captions[i] = UiStyle::label(card, "Target", 128, 32, &lv_font_montserrat_16, COLOR_TEXT_DIM);
-        auto target = UiStyle::label(card, "---", 128, 54, &lv_font_montserrat_16);
-        auto est = UiStyle::label(card, "", 118, 9, &lv_font_montserrat_14, COLOR_TEXT_DIM, 94, LV_TEXT_ALIGN_RIGHT);
+        meat_names[i] = UiStyle::label(card, i == 0 ? "Meat 1" : "Meat 2", 28, 10, &ember_text, color);
+        auto dot = UiStyle::box(card, 14, 15, 8, 8, color, 4);
+        meat_dots[i] = dot;
+        lv_obj_set_style_border_color(dot, color, 0);
+        lv_obj_set_style_border_width(dot, 2, 0);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        auto temp = UiStyle::label(card, "---", 0, 0, &ember_digits_44);
+        temp_degrees[i+1] = UiStyle::label(card, "°", 0, 0, &ember_symbols);
+        auto target = UiStyle::label(card, "", 95, 10, &ember_text, COLOR_TEXT_MUTED, 96, LV_TEXT_ALIGN_RIGHT);
+        meat_chevrons[i] = UiStyle::label(card, Ember::Chevron, 196, 10, &ember_caption, COLOR_TEXT_MUTED);
+        auto est = UiStyle::label(card, "", 112, 0, &ember_text, COLOR_TEXT_DIM, 98, LV_TEXT_ALIGN_RIGHT);
+        meat_progress[i] = probe_progress(card, color);
         if (i == 0) { lbl_meat1_temp = temp; lbl_meat1_target = target; lbl_meat1_est = est; }
         else { lbl_meat2_temp = temp; lbl_meat2_target = target; lbl_meat2_est = est; }
+        ui_set_meat_connected(i, ui_state.connected[i + 1]);
     }
-    lv_obj_t* cards[] = {pit_card, meat_cards[0], meat_cards[1]};
-    for (int i = 0; i < 3; ++i) {
-        temp_degrees[i] = UiStyle::label(cards[i], "\xC2\xB0", 0, 0,
-                                       i == 0 ? &lv_font_montserrat_24 : &lv_font_montserrat_18);
-        lv_obj_add_flag(temp_degrees[i], LV_OBJ_FLAG_HIDDEN);
-    }
-    create_nav_bar(scr_dashboard, 0);
-    alert_banner = UiStyle::box(lv_layer_top(), 8, 208, 464, 52, COLOR_DANGER);
+    for (auto degree : temp_degrees) lv_obj_add_flag(degree, LV_OBJ_FLAG_HIDDEN);
+    outputs = UiStyle::box(scr_dashboard, 235, 0, 239, 24, COLOR_BG, 0);
+    lbl_fan_pct = output_reading(0, Ember::Fan, "Fan");
+    lbl_damper_pct = output_reading(104, Ember::Wind, "Damper");
+    lid_hint = UiStyle::label(pit_card, "Hold to open lid", 68, 0, &ember_text, COLOR_TEXT_MUTED);
+    lid_icon = UiStyle::label(pit_card, Ember::Pot, 39, 0, &ember_symbols, COLOR_TEXT_MUTED);
+    lid_progress = probe_progress(pit_card, COLOR_LID_PAUSE);
+    lv_obj_set_x(lid_progress, 42);
+    lv_obj_set_size(lid_progress, 146, 4);
+    lv_obj_add_flag(lid_progress, LV_OBJ_FLAG_HIDDEN);
+    layout_dashboard(false);
+    alert_banner = UiStyle::box(lv_layer_top(), 8, ALERT_Y, 464, UiStyle::ACTION_HEIGHT, COLOR_DANGER);
     lv_obj_add_flag(alert_banner, LV_OBJ_FLAG_HIDDEN);
     lbl_alert_text = UiStyle::label(alert_banner, "", 12, 0, &lv_font_montserrat_18, COLOR_TEXT, 314);
     lv_obj_align(lbl_alert_text, LV_ALIGN_LEFT_MID, 12, 0);
@@ -443,47 +739,134 @@ static void create_dashboard_screen() {
     lv_obj_add_event_cb(btn_alert_ack, alert_tap_cb, LV_EVENT_CLICKED, nullptr);
 }
 
+// LVGL otherwise rebuilds every scatter segment for each 40-row display
+// strip on every swipe frame. Keep just the plot in PSRAM. Axes, live values,
+// touch handling and alarms remain normal LVGL widgets.
+static lv_draw_buf_t plot_cache;
+
+void ui_invalidate_plot() { plot_valid = false; }
+
+static void prepare_plot(lv_event_t*) {
+    if (plot_valid || lv_obj_has_flag(chart_temps, LV_OBJ_FLAG_HIDDEN)) return;
+    // A page snapshot includes the whole chart, even before the plot itself
+    // crosses the visible edge of the screen.
+    if (!lv_obj_is_visible(scr_graph)) return;
+    refresh_plot_cache();
+}
+
+static void refresh_plot_cache() {
+    if (!plot_cache.data) {
+        constexpr size_t bytes = PLOT_WIDTH * PLOT_HEIGHT * sizeof(uint16_t);
+#ifdef SIMULATOR_BUILD
+        alignas(16) static uint8_t pixels[bytes];
+#else
+        // Keep internal memory available for networking and display DMA.
+        // Without PSRAM the chart falls back to its ordinary draw path.
+        static void* pixels = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!pixels) return;
+#endif
+        if (lv_draw_buf_init(&plot_cache, PLOT_WIDTH, PLOT_HEIGHT, LV_COLOR_FORMAT_RGB565,
+                             LV_STRIDE_AUTO, pixels, bytes) != LV_RESULT_OK) return;
+    }
+    // Capture before the refresh starts drawing, never from a draw callback.
+    plot_valid = lv_snapshot_take_to_draw_buf(chart_temps, LV_COLOR_FORMAT_RGB565, &plot_cache) == LV_RESULT_OK;
+}
+
+static void draw_cached_plot(lv_event_t* event) {
+    if (!plot_valid) return;
+    lv_area_t area;
+    lv_obj_get_coords(chart_temps, &area);
+    lv_draw_image_dsc_t image;
+    lv_draw_image_dsc_init(&image);
+    image.src = &plot_cache;
+    lv_draw_image(lv_event_get_layer(event), &image, &area);
+    lv_event_stop_processing(event);
+}
+
 static void graph_draw_cb(lv_event_t* e) {
     auto task = (lv_draw_task_t*)lv_event_get_param(e);
     auto line = lv_draw_task_get_line_dsc(task);
-    // Scatter draws the most recently added series first: target is index 0.
-    if (line && line->base.part == LV_PART_ITEMS && line->base.id1 == 0) {
-        line->dash_width = 8; line->dash_gap = 6;
+    if (!line || line->base.part != LV_PART_ITEMS) return;
+    // LVGL renumbers draw tasks when a series is hidden.
+    if (lv_color_eq(line->color, COLOR_TEXT_DIM)) {
+        line->dash_width = 6;
+        line->dash_gap = 5;
+    } else {
+        line->round_start = line->round_end = true;
+        if (lv_color_eq(line->color, COLOR_ORANGE)) line->width = 3;
     }
 }
+
+static void graph_key_click(lv_event_t* event) {
+    ui_graph_toggle_probe(static_cast<unsigned>(reinterpret_cast<uintptr_t>(lv_event_get_user_data(event))));
+}
+
 static void create_graph_screen() {
-    scr_graph = new_screen();
-    lbl_graph_title = UiStyle::label(scr_graph, "Temperature history (\xC2\xB0" "F)", 12, 8, &lv_font_montserrat_18);
-    lbl_graph_span = UiStyle::label(scr_graph, "", 374, 10, &lv_font_montserrat_16, COLOR_TEXT_DIM, 94, LV_TEXT_ALIGN_RIGHT);
-    chart_temps = lv_chart_create(scr_graph); lv_obj_remove_style_all(chart_temps);
+    UiStyle::label(scr_graph, Ember::Chart, 16, 13, &ember_symbols, COLOR_ORANGE);
+    lbl_graph_title = UiStyle::label(scr_graph, "Cook history", 46, 10, &ember_symbols);
+    graph_target_key = UiStyle::box(scr_graph, 321, 0, 143, 46, COLOR_BG, 0);
+    lv_obj_set_flex_flow(graph_target_key, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(graph_target_key, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(graph_target_key, 5, 0);
+    for (int i = 0; i < 3; ++i)
+        UiStyle::box(graph_target_key, 0, 0, 6, 2, COLOR_TEXT_DIM, 1);
+    lbl_graph_target = UiStyle::label(graph_target_key, "", 0, 0, &ember_text, COLOR_TEXT_DIM);
+
+    graph_panel = UiStyle::box(scr_graph, 12, PAGE_TOP, 456, GRAPH_HEIGHT, COLOR_CARD_BG, 14);
+    chart_temps = lv_chart_create(graph_panel);
+    lv_obj_remove_style_all(chart_temps);
     lv_obj_remove_flag(chart_temps, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(chart_temps, 50, 40); lv_obj_set_size(chart_temps, 422, 168);
-    lv_obj_set_style_bg_color(chart_temps, COLOR_CARD_BG, 0); lv_obj_set_style_bg_opa(chart_temps, LV_OPA_COVER, 0);
-    lv_obj_set_style_line_color(chart_temps, lv_color_hex(0x474747), LV_PART_MAIN);
+    lv_obj_set_pos(chart_temps, 54, 15);
+    lv_obj_set_size(chart_temps, PLOT_WIDTH, PLOT_HEIGHT);
+    lv_obj_set_style_bg_color(chart_temps, COLOR_CARD_BG, 0);
+    lv_obj_set_style_bg_opa(chart_temps, LV_OPA_COVER, 0);
+    lv_display_add_event_cb(lv_obj_get_display(chart_temps), prepare_plot, LV_EVENT_REFR_START, nullptr);
+    Swipe::init();
+    lv_obj_add_event_cb(chart_temps, draw_cached_plot,
+                        static_cast<lv_event_code_t>(LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS), nullptr);
+    lv_obj_set_style_line_color(chart_temps, lv_color_hex(0x3E4043), LV_PART_MAIN);
     lv_obj_set_style_line_width(chart_temps, 1, LV_PART_MAIN);
     lv_obj_set_style_line_width(chart_temps, 2, LV_PART_ITEMS);
     lv_obj_set_style_size(chart_temps, 0, 0, LV_PART_INDICATOR);
     // Scatter lines use elapsed seconds for X, including unevenly condensed history.
     lv_chart_set_type(chart_temps, LV_CHART_TYPE_SCATTER);
     lv_chart_set_point_count(chart_temps, 2);
-    lv_chart_set_range(chart_temps, LV_CHART_AXIS_PRIMARY_Y, 50, 250);
-    lv_chart_set_div_line_count(chart_temps, 5, 3);
+    lv_chart_set_div_line_count(chart_temps, 5, 0);
     lv_obj_add_flag(chart_temps, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
     lv_obj_add_event_cb(chart_temps, graph_draw_cb, LV_EVENT_DRAW_TASK_ADDED, nullptr);
     ser_pit = lv_chart_add_series(chart_temps, COLOR_ORANGE, LV_CHART_AXIS_PRIMARY_Y);
-    ser_meat1 = lv_chart_add_series(chart_temps, COLOR_RED, LV_CHART_AXIS_PRIMARY_Y);
-    ser_meat2 = lv_chart_add_series(chart_temps, COLOR_BLUE, LV_CHART_AXIS_PRIMARY_Y);
+    ser_meat1 = lv_chart_add_series(chart_temps, COLOR_MEAT1, LV_CHART_AXIS_PRIMARY_Y);
+    ser_meat2 = lv_chart_add_series(chart_temps, COLOR_MEAT2, LV_CHART_AXIS_PRIMARY_Y);
     ser_setpoint = lv_chart_add_series(chart_temps, COLOR_TEXT_DIM, LV_CHART_AXIS_PRIMARY_Y);
-    for (int i = 0; i < 5; ++i) graph_y_labels[i] = UiStyle::label(scr_graph, "", 0, 32 + i * 42, &lv_font_montserrat_14, COLOR_TEXT_DIM, 42, LV_TEXT_ALIGN_RIGHT);
-    graph_x_labels[0] = UiStyle::label(scr_graph, "", 50, 212, &lv_font_montserrat_14, COLOR_TEXT_DIM, 110);
-    graph_x_labels[1] = UiStyle::label(scr_graph, "", 200, 212, &lv_font_montserrat_14, COLOR_TEXT_DIM, 120, LV_TEXT_ALIGN_CENTER);
-    graph_x_labels[2] = UiStyle::label(scr_graph, "", 362, 212, &lv_font_montserrat_14, COLOR_TEXT_DIM, 110, LV_TEXT_ALIGN_RIGHT);
-    graph_legend = UiStyle::box(scr_graph, 50, 236, 422, 24, COLOR_BG, 0);
-    UiStyle::label(graph_legend, "Pit", 30, 3, &lv_font_montserrat_16, COLOR_ORANGE);
-    UiStyle::label(graph_legend, "Meat 1", 100, 3, &lv_font_montserrat_16, COLOR_RED);
-    UiStyle::label(graph_legend, "Meat 2", 196, 3, &lv_font_montserrat_16, COLOR_BLUE);
-    UiStyle::label(graph_legend, "-- Target", 292, 3, &lv_font_montserrat_16, COLOR_TEXT_DIM);
-    create_nav_bar(scr_graph, 1);
+    for (auto& label : graph_y_labels)
+        label = UiStyle::label(graph_panel, "", 3, 0, &ember_caption, COLOR_TEXT_DIM, 42, LV_TEXT_ALIGN_RIGHT);
+    graph_x_labels[0] = UiStyle::label(graph_panel, "", 54, 0, &ember_caption, COLOR_TEXT_DIM, 110);
+    graph_x_labels[1] = UiStyle::label(graph_panel, "", 187, 0, &ember_caption, COLOR_TEXT_DIM, 120, LV_TEXT_ALIGN_CENTER);
+    graph_x_labels[2] = UiStyle::label(graph_panel, "", 330, 0, &ember_caption, COLOR_TEXT_DIM, 110, LV_TEXT_ALIGN_RIGHT);
+    graph_empty = UiStyle::label(graph_panel, "", 0, 0, &ember_text, COLOR_TEXT_DIM);
+    lv_obj_center(graph_empty);
+
+    graph_legend = UiStyle::box(scr_graph, 12, GRAPH_LEGEND_Y, 456, 48, COLOR_BG, 0);
+    const char* names[] = {"Pit", "Meat 1", "Meat 2"};
+    const lv_color_t colors[] = {COLOR_ORANGE, COLOR_MEAT1, COLOR_MEAT2};
+    for (int i = 0; i < 3; ++i) {
+        auto point = UiStyle::box(graph_panel, 0, 0, 10, 10, colors[i], 5);
+        lv_obj_set_style_border_width(point, 1, 0);
+        lv_obj_set_style_border_color(point, COLOR_CARD_BG, 0);
+        lv_obj_remove_flag(point, LV_OBJ_FLAG_CLICKABLE);
+        graph_endpoints[i] = point;
+
+        auto key = UiStyle::box(graph_legend, i * 154, 0, 148, 48, COLOR_CARD_BG);
+        lv_obj_set_style_bg_color(key, COLOR_BUTTON_BG, LV_STATE_PRESSED);
+        lv_obj_add_event_cb(key, graph_key_click, LV_EVENT_CLICKED, reinterpret_cast<void*>(uintptr_t(i)));
+        auto dot = UiStyle::box(key, 11, 20, 8, 8, colors[i], 4);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_border_width(dot, 2, 0);
+        lv_obj_set_style_border_color(dot, colors[i], 0);
+        UiStyle::label(key, names[i], 25, 15, &ember_caption, colors[i]);
+        graph_values[i] = UiStyle::label(key, "---", 78, 11, &ember_symbols, COLOR_TEXT, 59, LV_TEXT_ALIGN_RIGHT);
+        graph_keys[i] = key;
+    }
 }
 
 static void units_f_click(lv_event_t*) { ui_set_units(true); if (cb_units) cb_units(true); }
@@ -608,69 +991,123 @@ static void show_touch_test(lv_event_t*) {
     lv_indev_wait_release(touch_test_input);
     lv_timer_reset(touch_test_timer); lv_timer_resume(touch_test_timer);
 }
+
+static lv_obj_t* settings_row(int index, const char* icon, const char* title) {
+    auto row = UiStyle::box(settings_content, 12, index * SETTINGS_ROW + 3, 456, SETTINGS_ROW - 6, COLOR_CARD_BG, 14);
+    UiStyle::label(row, icon, 13, 17, &ember_symbols, COLOR_TEXT_DIM);
+    UiStyle::label(row, title, 42, 21, &ember_text);
+    return row;
+}
+
+static lv_obj_t* setting_choice(lv_obj_t* group, const char* name, int x, int width,
+                                lv_event_cb_t callback, const lv_font_t* font = &ember_text) {
+    auto option = UiStyle::button(group, name, x, 4, width, SETTINGS_CONTROL, Button::Secondary, font);
+    lv_obj_set_style_bg_color(option, COLOR_CARD_BG, 0);
+    lv_obj_set_style_text_color(option, COLOR_TEXT_DIM, 0);
+    lv_obj_set_style_bg_color(option, COLOR_BUTTON_BG, LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(option, COLOR_TEXT, LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(option, lv_color_hex(0x48484B), LV_STATE_CHECKED | LV_STATE_PRESSED);
+    auto mark = lv_obj_get_child(option, 1);
+    lv_obj_set_size(mark, 22, 3);
+    lv_obj_align(mark, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_set_style_radius(mark, 2, 0);
+    lv_obj_set_style_bg_color(mark, COLOR_ORANGE, 0);
+    lv_obj_set_style_radius(option, 9, 0);
+    lv_obj_add_event_cb(option, callback, LV_EVENT_CLICKED, nullptr);
+    return option;
+}
+
+static lv_obj_t* settings_action(int index, const char* icon, const char* title, lv_event_cb_t callback) {
+    auto row = settings_row(index, icon, title);
+    lv_obj_set_style_bg_color(row, COLOR_BUTTON_BG, LV_STATE_PRESSED);
+    UiStyle::label(row, Ember::Right, 424, 17, &ember_symbols, COLOR_TEXT_DIM);
+    lv_obj_add_event_cb(row, callback, LV_EVENT_CLICKED, nullptr);
+    return row;
+}
+
 static void create_settings_screen() {
-    scr_settings = new_screen();
-    UiStyle::label(scr_settings, "Settings", 12, 8, &lv_font_montserrat_24, COLOR_TEXT, 300);
-#if defined(PITCLAW_SHOW_TOUCH_TEST) && PITCLAW_SHOW_TOUCH_TEST
-    auto touch_button = UiStyle::button(scr_settings, "Touch test", 320, 0, 152, 44);
-    lv_obj_add_event_cb(touch_button, show_touch_test, LV_EVENT_CLICKED, nullptr);
-#endif
-    settings_content = UiStyle::box(scr_settings, 8, 46, 464, 214, COLOR_BG, 0);
+    UiStyle::label(scr_settings, Ember::Settings, 16, 13, &ember_symbols, COLOR_ORANGE);
+    UiStyle::label(scr_settings, "Settings", 46, 10, &ember_symbols);
+    lbl_wifi_status = UiStyle::label(scr_settings, "Disconnected", 274, 14, &ember_caption,
+                                     COLOR_TEXT_DIM, 163, LV_TEXT_ALIGN_RIGHT);
+    lbl_settings_wifi = UiStyle::label(scr_settings, Ember::WifiOff, 445, 13, &ember_symbols, COLOR_TEXT_DIM);
+
+    settings_content = UiStyle::box(scr_settings, 0, PAGE_TOP, 478, SETTINGS_HEIGHT, COLOR_BG, 0);
     lv_obj_add_flag(settings_content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(settings_content, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(settings_content, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_bg_color(settings_content, COLOR_TEXT_DIM, LV_PART_SCROLLBAR);
+    lv_obj_set_scrollbar_mode(settings_content, LV_SCROLLBAR_MODE_ON);
+    lv_obj_set_style_bg_color(settings_content, lv_color_hex(0x68686D), LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(settings_content, LV_OPA_COVER, LV_PART_SCROLLBAR);
     lv_obj_set_style_width(settings_content, 3, LV_PART_SCROLLBAR);
-    auto row = UiStyle::box(settings_content, 0, 0, 464, 56, COLOR_CARD_BG);
-    UiStyle::label(row, "Units", 16, 18, &lv_font_montserrat_18);
-    btn_units_f = UiStyle::button(row, "\xC2\xB0" "F", 272, 2, 88);
-    btn_units_c = UiStyle::button(row, "\xC2\xB0" "C", 368, 2, 88);
-    lv_obj_add_event_cb(btn_units_f, units_f_click, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(btn_units_c, units_c_click, LV_EVENT_CLICKED, nullptr);
+    auto row = settings_row(0, Ember::Thermometer, "Temperature");
+    btn_units_f = setting_choice(row, "Fahrenheit", 216, 125, units_f_click);
+    btn_units_c = setting_choice(row, "Celsius", 344, 108, units_c_click);
     UiStyle::selected(btn_units_f, true);
-    row = UiStyle::box(settings_content, 0, 64, 464, 64, COLOR_CARD_BG);
-    UiStyle::label(row, "Fan", 16, 22, &lv_font_montserrat_18);
-    btn_fan_only = UiStyle::button(row, "Fan only", 116, 6, 108, 52, Button::Secondary, &lv_font_montserrat_16);
-    btn_fan_damper = UiStyle::button(row, "Fan +\ndamper", 232, 6, 108, 52, Button::Secondary, &lv_font_montserrat_16);
-    btn_damper_pri = UiStyle::button(row, "Damper\npriority", 348, 6, 108, 52, Button::Secondary, &lv_font_montserrat_16);
-    lv_obj_add_event_cb(btn_fan_only, fan_only_click, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(btn_fan_damper, fan_damper_click, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(btn_damper_pri, damper_pri_click, LV_EVENT_CLICKED, nullptr);
+
+    row = settings_row(1, Ember::Fan, "Airflow");
+    btn_fan_only = setting_choice(row, "Fan only", 116, 80, fan_only_click, &ember_caption);
+    btn_fan_damper = setting_choice(row, "Fan + damper", 199, 119, fan_damper_click, &ember_caption);
+    btn_damper_pri = setting_choice(row, "Damper priority", 321, 131, damper_pri_click, &ember_caption);
     UiStyle::selected(btn_fan_damper, true);
-    auto damper_setup = UiStyle::button(settings_content, "Damper setup", 0, 136, 464, 48);
-    lv_obj_add_event_cb(damper_setup, [](lv_event_t*) { ui_damper_setup_show(); }, LV_EVENT_CLICKED, nullptr);
-    if (!ui_damper_setup_available()) lv_obj_add_state(damper_setup, LV_STATE_DISABLED);
-    row = UiStyle::box(settings_content, 0, 192, 464, 112, COLOR_CARD_BG);
-    UiStyle::label(row, "Lid detection", 16, 15, &lv_font_montserrat_18);
-    btn_lid_toggle = UiStyle::button(row, "On", 344, 4, 104, 44);
+
+    row = settings_row(2, Ember::Pot, "Auto lid detection");
+    lbl_lid_enabled = UiStyle::label(row, "On", 315, 21, &ember_text, COLOR_TEXT_DIM, 62, LV_TEXT_ALIGN_RIGHT);
+    btn_lid_toggle = lv_switch_create(row);
+    lv_obj_set_pos(btn_lid_toggle, 390, 13);
+    lv_obj_set_size(btn_lid_toggle, 58, 32);
+    lv_obj_set_ext_click_area(btn_lid_toggle, 7);
+    lv_obj_set_style_bg_color(btn_lid_toggle, COLOR_BUTTON_BG, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(btn_lid_toggle, lv_color_hex(0x305555), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(btn_lid_toggle, COLOR_TEXT, LV_PART_KNOB);
+    lv_obj_set_style_bg_color(btn_lid_toggle, COLOR_MEAT2, LV_PART_KNOB | LV_STATE_CHECKED);
+    lv_obj_set_style_pad_all(btn_lid_toggle, -4, LV_PART_KNOB);
+    lv_obj_set_state(btn_lid_toggle, LV_STATE_CHECKED, ui_state.lidEnabled);
     lv_obj_add_event_cb(btn_lid_toggle, lid_toggle_click, LV_EVENT_CLICKED, nullptr);
-    UiStyle::label(row, "Timeout", 16, 72, &lv_font_montserrat_18);
-    btn_lid_timeout_minus = UiStyle::button(row, "-", 224, 58, 52, 44);
-    lbl_lid_timeout = UiStyle::label(row, "2:00", 284, 59, &lv_font_montserrat_18, COLOR_TEXT, 104, LV_TEXT_ALIGN_CENTER);
-    UiStyle::label(row, "min:sec", 284, 83, &lv_font_montserrat_14, COLOR_TEXT_DIM, 104, LV_TEXT_ALIGN_CENTER);
-    btn_lid_timeout_plus = UiStyle::button(row, "+", 396, 58, 52, 44);
-    lv_obj_add_event_cb(btn_lid_timeout_minus, lid_timeout_click, LV_EVENT_CLICKED, reinterpret_cast<void*>(intptr_t(-LID_TIMEOUT_STEP_SECONDS)));
-    lv_obj_add_event_cb(btn_lid_timeout_plus, lid_timeout_click, LV_EVENT_CLICKED, reinterpret_cast<void*>(intptr_t(LID_TIMEOUT_STEP_SECONDS)));
-    auto session = UiStyle::button(settings_content, "New session", 0, 312, 464, 56);
-    lv_obj_add_event_cb(session, new_session_click, LV_EVENT_CLICKED, nullptr);
-    UiStyle::label(settings_content, "Wi-Fi and device settings " LV_SYMBOL_DOWN, 8, 373, &lv_font_montserrat_14, COLOR_TEXT_DIM, 448, LV_TEXT_ALIGN_CENTER);
-    row = UiStyle::box(settings_content, 0, 402, 464, 104, COLOR_CARD_BG);
-    lbl_wifi_status = UiStyle::label(row, "Disconnected", 14, 5, &lv_font_montserrat_16, COLOR_RED, 430);
-    lbl_wifi_ssid = UiStyle::label(row, "SSID: ---", 14, 29, &lv_font_montserrat_16, COLOR_TEXT_DIM, 430);
+
+    row = settings_row(3, Ember::Timer, "Lid timeout");
+    btn_lid_timeout_minus = UiStyle::button(row, "-", 244, 4, 50, SETTINGS_CONTROL, Button::Secondary, &lv_font_montserrat_24);
+    lbl_lid_timeout = UiStyle::label(row, "2:00", 294, 9, &ember_text, COLOR_TEXT, 108, LV_TEXT_ALIGN_CENTER);
+    UiStyle::label(row, "min:sec", 294, 31, &ember_caption, COLOR_TEXT_DIM, 108, LV_TEXT_ALIGN_CENTER);
+    btn_lid_timeout_plus = UiStyle::button(row, "+", 402, 4, 50, SETTINGS_CONTROL, Button::Secondary, &lv_font_montserrat_24);
+    for (auto btn : {btn_lid_timeout_minus, btn_lid_timeout_plus}) {
+        const int delta = btn == btn_lid_timeout_minus ? -LID_TIMEOUT_STEP_SECONDS : LID_TIMEOUT_STEP_SECONDS;
+        lv_obj_add_event_cb(btn, lid_timeout_click, LV_EVENT_CLICKED, reinterpret_cast<void*>(intptr_t(delta)));
+    }
+
+    auto damper_setup = settings_action(4, Ember::Sliders, "Damper setup", [](lv_event_t*) { ui_damper_setup_show(); });
+    if (!ui_damper_setup_available()) {
+        lv_obj_add_state(damper_setup, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(damper_setup, LV_OPA_50, LV_STATE_DISABLED);
+    }
+    settings_action(5, Ember::NewSession, "New session", new_session_click);
+    auto network = UiStyle::box(settings_content, 12, 6 * SETTINGS_ROW + 3, 456, 2 * SETTINGS_ROW - 6, COLOR_CARD_BG, 14);
+    UiStyle::label(network, Ember::Wifi, 14, 13, &ember_symbols, COLOR_TEXT_DIM);
+    lbl_wifi_ssid = UiStyle::label(network, "SSID: ---", 46, 13, &lv_font_montserrat_16, COLOR_TEXT, 388);
     lv_label_set_long_mode(lbl_wifi_ssid, LV_LABEL_LONG_DOT);
-    lbl_wifi_ip = UiStyle::label(row, "IP: ---", 14, 53, &lv_font_montserrat_16, COLOR_TEXT_DIM, 430);
+    lbl_wifi_ip = UiStyle::label(network, "IP: ---", 46, 49, &lv_font_montserrat_16, COLOR_TEXT_DIM, 388);
     lv_label_set_long_mode(lbl_wifi_ip, LV_LABEL_LONG_DOT);
-    lbl_wifi_signal = UiStyle::label(row, "Signal: ---", 14, 77, &lv_font_montserrat_16, COLOR_TEXT_DIM);
-    btn_wifi_action = UiStyle::button(settings_content, "Reconnect", 0, 514, 228);
+    lbl_wifi_signal = UiStyle::label(network, "Signal: ---", 46, 85, &ember_caption, COLOR_TEXT_DIM);
+    btn_wifi_action = UiStyle::button(settings_content, "Reconnect", 12, 8 * SETTINGS_ROW + 3, 224, SETTINGS_ROW - 6, Button::Secondary, &ember_text);
     lbl_wifi_action = lv_obj_get_child(btn_wifi_action, 0);
     lv_obj_add_event_cb(btn_wifi_action, wifi_action_click, LV_EVENT_CLICKED, nullptr);
-    auto setup = UiStyle::button(settings_content, "Setup mode", 236, 514, 228);
+    auto setup = UiStyle::button(settings_content, "Setup mode", 244, 8 * SETTINGS_ROW + 3, 224, SETTINGS_ROW - 6, Button::Secondary, &ember_text);
     lv_obj_add_event_cb(setup, wifi_setup_click, LV_EVENT_CLICKED, nullptr);
-    UiStyle::label(settings_content, "Firmware v" FIRMWARE_VERSION, 8, 574, &lv_font_montserrat_14, COLOR_TEXT_DIM);
-    auto reset = UiStyle::button(settings_content, "Factory reset", 0, 600, 464, 52, Button::Danger);
+    row = settings_row(9, Ember::Info, "Firmware v" FIRMWARE_VERSION);
+    auto reset = UiStyle::button(row, "Factory reset", 285, 4, 167, SETTINGS_CONTROL, Button::Secondary, &ember_text);
+    lv_obj_set_style_bg_color(reset, lv_color_hex(0x3C211F), 0);
+    lv_obj_set_style_text_color(reset, COLOR_MEAT1, 0);
     lv_obj_add_event_cb(reset, factory_reset_click, LV_EVENT_CLICKED, nullptr);
-    create_nav_bar(scr_settings, 2);
+#if defined(PITCLAW_SHOW_TOUCH_TEST) && PITCLAW_SHOW_TOUCH_TEST
+    settings_action(10, Ember::Sliders, "Touch test", show_touch_test);
+#endif
+}
+
+static void configure_ui_timers(lv_display_t* display, lv_indev_t* input) {
+    // Refresh both the drag and the release animation on the same cadence.
+    constexpr uint32_t frameMs = 16;
+    lv_timer_set_period(lv_display_get_refr_timer(display), frameMs);
+    lv_timer_set_period(lv_anim_get_timer(), frameMs);
+    lv_timer_set_period(lv_indev_get_read_timer(input), frameMs / 2);
 }
 
 void ui_init() {
@@ -679,7 +1116,7 @@ void ui_init() {
 #ifdef SIMULATOR_BUILD
     lv_display_t* disp = lv_sdl_window_create(DISPLAY_WIDTH, DISPLAY_HEIGHT);
     lv_indev_t* indev = lv_sdl_mouse_create();
-    (void)disp;
+    lv_sdl_window_set_title(disp, "Pit Claw Simulator");
 #else
     // Include rendering and other loop work in LVGL's elapsed time.
     lv_tick_set_cb([]() -> uint32_t { return millis(); });
@@ -702,6 +1139,7 @@ void ui_init() {
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(disp, draw_buf1, draw_buf2, sizeof(draw_buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, disp_flush_cb);
+    lv_display_set_flush_wait_cb(disp, disp_flush_wait_cb);
 
     lv_indev_t* indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
@@ -711,8 +1149,7 @@ void ui_init() {
                   tft.width(), tft.height());
 #endif
 
-    // Poll touch independently of the display's default 33 ms refresh period.
-    lv_timer_set_period(lv_indev_get_read_timer(indev), 10);
+    configure_ui_timers(disp, indev);
 
     create_dashboard_screen();
     create_graph_screen();
@@ -729,8 +1166,7 @@ void ui_init() {
     // Bind external arrays to chart series for adaptive condensing
     ui_graph_init();
 
-    lv_screen_load(scr_dashboard);
-    current_screen = Screen::DASHBOARD;
+    ui_switch_screen(Screen::DASHBOARD);
 
     ui_set_units(ui_state.fahrenheit);
     lv_timer_handler();
@@ -739,15 +1175,16 @@ void ui_init() {
 void ui_switch_screen(Screen screen) {
     lv_obj_t* target = screen == Screen::DASHBOARD ? scr_dashboard : screen == Screen::GRAPH ? scr_graph : scr_settings;
     if (!target) return;
-    lv_screen_load(target);
+    if (lv_screen_active() != main_screen) lv_screen_load(main_screen);
+    lv_obj_update_layout(pages);
+    lv_tileview_set_tile(pages, target, LV_ANIM_OFF);
     current_screen = screen;
-    update_nav_highlight(screen);
     ui_refresh_alert_layout();
     // The warning lives on the shared top layer; redraw its text over the new screen.
     if (alert_active) lv_obj_invalidate(alert_banner);
 }
 Screen ui_get_current_screen() { return current_screen; }
-void ui_handler() { lv_timer_handler(); }
+uint32_t ui_handler() { return lv_timer_handler(); }
 
 #else // NATIVE_BUILD && !SIMULATOR_BUILD
 // Native test stubs
@@ -757,7 +1194,7 @@ void ui_set_lid_timeout_callback(UiLidTimeoutCb) {}
 void ui_init() {}
 void ui_switch_screen(Screen) {}
 Screen ui_get_current_screen() { return Screen::DASHBOARD; }
-void ui_handler() {}
+uint32_t ui_handler() { return 10; }
 void ui_set_callbacks(UiSetpointCb, UiMeatTargetCb, UiAlarmAckCb) {}
 void ui_set_settings_callbacks(UiUnitsCb, UiFanModeCb, UiNewSessionCb, UiFactoryResetCb) {}
 void ui_set_wifi_callback(UiWifiActionCb) {}
