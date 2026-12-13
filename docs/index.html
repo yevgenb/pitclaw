@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pit Claw | DIY ESP32 BBQ Temperature Controller for Smokers</title>
+  <meta name="description" content="Build Pit Claw, an ESP32-S3 PID controller for charcoal smokers and kamado grills. Get the firmware, wiring guide, KiCad PCB and 3D-printable enclosure.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="https://yevgenb.github.io/pitclaw/">
+  <link rel="icon" href="media/flame.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#141516">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://yevgenb.github.io/pitclaw/">
+  <meta property="og:title" content="Pit Claw · DIY ESP32 BBQ temperature controller">
+  <meta property="og:description" content="Build a touchscreen controller for your smoker. Explore the firmware, custom carrier PCB, 3D-printed case and live web dashboard.">
+  <meta property="og:image" content="https://yevgenb.github.io/pitclaw/media/ember-dial-cook.png">
+  <meta property="og:image:alt" content="Pit Claw Ember Dial showing the pit, both meat probes and airflow during a simulated cook">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="pitclaw.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "Pit Claw",
+    "alternateName": "PitClaw",
+    "description": "ESP32-S3 BBQ temperature controller for charcoal smokers and kamado grills with PID airflow control, a touchscreen and a Wi-Fi dashboard.",
+    "url": "https://yevgenb.github.io/pitclaw/",
+    "codeRepository": "https://github.com/yevgenb/pitclaw",
+    "image": "https://yevgenb.github.io/pitclaw/media/ember-dial-cook.png",
+    "programmingLanguage": ["C++", "JavaScript"],
+    "runtimePlatform": "ESP32-S3",
+    "isBasedOn": "https://github.com/MrMatt57/pitclaw"
+  }
+  </script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="./"><img width="28" height="32" src="media/flame.svg" alt="">Pit<span>Claw</span></a>
+    <nav aria-label="Project">
+      <a href="#control">How it works</a>
+      <a href="#build">Hardware</a>
+      <a href="https://github.com/yevgenb/pitclaw">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="intro">
+      <div>
+        <p class="eyebrow">Pit Claw &nbsp; / &nbsp; ESP32-S3</p>
+        <h1 id="intro">Build your own<br><em>BBQ controller.</em></h1>
+        <p class="lead">Pit Claw regulates airflow in a charcoal smoker or kamado grill. Set the pit temperature on the touchscreen and follow two meat probes from your phone.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/yevgenb/pitclaw/blob/main/docs/build-guide.md">Builder’s guide <span aria-hidden="true">→</span></a>
+          <a class="link" href="https://github.com/yevgenb/pitclaw#development-and-validation">Try the simulator <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+      <figure>
+        <div class="device">
+          <i></i><i></i><i></i><i></i>
+          <img id="screen" width="480" height="320" src="media/ember-dial-cook.png" alt="Ember Dial home screen with the pit at 247 degrees and two meat probes">
+        </div>
+        <figcaption>
+          <div class="switcher" role="group" aria-label="Preview touchscreen pages" hidden>
+            <button type="button" aria-pressed="false" data-image="pitclaw-settings" data-alt="Settings for temperature units, airflow mode, lid detection and timeout">Settings</button>
+            <button type="button" aria-pressed="true" data-image="ember-dial-cook" data-alt="Ember Dial home screen with the pit at 247 degrees and two meat probes">Home</button>
+            <button type="button" aria-pressed="false" data-image="pitclaw-history" data-alt="Cook history with three traces and a dashed pit target">History</button>
+          </div>
+          <noscript>Ember Dial · touchscreen preview</noscript>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="split wrap" id="control" aria-labelledby="control-title">
+      <div>
+        <p class="eyebrow">Temperature control</p>
+        <h2 id="control-title">At the grill or on your phone</h2>
+        <p>The pit probe measures the air inside the smoker. The PID controller uses that reading to adjust the blower and optional servo damper as the fire warms up and settles.</p>
+        <p>Tap the dial to change the setpoint. Hold it for 0.85 seconds to pause airflow before opening the lid. Swipe left to compare the cook history with your target.</p>
+        <p>The controller works without Wi-Fi. On the same network, a browser can show live temperatures, finish estimates and fan output. You can also export recent readings as CSV.</p>
+        <a class="link" href="https://github.com/yevgenb/pitclaw#touchscreen">Explore the controls <span aria-hidden="true">↗</span></a>
+      </div>
+      <figure>
+        <a href="media/pitclaw-web.png"><img class="web" src="media/pitclaw-web.png" width="1280" height="1000" loading="lazy" alt="Pit Claw web dashboard showing the pit near 225 degrees Fahrenheit, food temperatures and decreasing fan output"></a>
+        <figcaption>Web dashboard · simulated cook</figcaption>
+      </figure>
+    </section>
+
+    <section id="build" aria-labelledby="build-title">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Hardware &amp; firmware</p>
+          <h2 id="build-title">Build Pit Claw</h2>
+          <p>This prototype is for experienced electronics and 3D-printing builders. Review the power limits and outstanding hardware checks in the <a href="https://github.com/yevgenb/pitclaw/blob/main/docs/build-guide.md">builder’s guide</a> before ordering parts.</p>
+          <img class="case" src="https://raw.githubusercontent.com/yevgenb/pitclaw/main/enclosure/slim-41p0/assembled.png" width="1200" height="800" loading="lazy" alt="Fusion rendering of the 41 mm Pit Claw enclosure with three labeled probe ports">
+        </div>
+        <ol>
+          <li><h3>Try the firmware</h3>
+            <p>Run the desktop simulator with SDL2 and PlatformIO to explore both interfaces before buying hardware. Build from the main branch for the current touchscreen.</p>
+            <a href="https://github.com/yevgenb/pitclaw/blob/main/docs/firmware-development.md">Firmware and simulator guide ↗</a></li>
+          <li><h3>Assemble the electronics</h3>
+            <p>The WT32-SC01 Plus pairs a 3.5-inch touchscreen with an ESP32-S3. The Rev B carrier connects the probes, blower, damper and power supplies.</p>
+            <a href="https://github.com/yevgenb/pitclaw/tree/main/hardware/carrier-revb">KiCad PCB and parts list ↗</a>
+            <a href="https://github.com/yevgenb/pitclaw/blob/main/docs/wiring.md">Wiring ↗</a></li>
+          <li><h3>Print the enclosure</h3>
+            <p>Check the fit with the small test pieces before printing the five parts of the 41 mm case. The optional slide mount fits a 30 × 5.8 mm cross-brace on the Louisiana Grills K24.</p>
+            <a href="https://github.com/yevgenb/pitclaw/tree/main/enclosure/slim-41p0">Fusion and STL files ↗</a>
+            <a href="https://github.com/yevgenb/pitclaw/tree/main/enclosure/grill-mount">K24 mount ↗</a></li>
+        </ol>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <p><a href="https://github.com/yevgenb/pitclaw">yevgenb/pitclaw</a> is an independently maintained fork of <a href="https://github.com/MrMatt57/pitclaw">MrMatt57’s Pit Claw</a>.</p>
+    <a href="https://github.com/yevgenb/pitclaw/issues/new?template=build_report.yml">Report a build ↗</a>
+  </footer>
+  <script>
+    const switcher = document.querySelector('.switcher');
+    const screenImage = document.getElementById('screen');
+    const buttons = [...switcher.querySelectorAll('button')];
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        for (const option of buttons) option.setAttribute('aria-pressed', option === button);
+        screenImage.src = 'media/' + button.dataset.image + '.png';
+        screenImage.alt = button.dataset.alt;
+      });
+    }
+    switcher.hidden = false;
+  </script>
+</body>
+</html>

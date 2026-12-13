@@ -22,7 +22,8 @@ control and web interface. This fork develops the hardware and enclosure and
 refines the firmware through bench checks and real cooking sessions. It is
 maintained separately; it is not an official upstream release.
 
-**Start here:** [Builder's guide](docs/build-guide.md) ·
+[Pit Claw project site](https://yevgenb.github.io/pitclaw/) ·
+[Builder's guide](docs/build-guide.md) ·
 [November prototype downloads](https://github.com/yevgenb/pitclaw/releases/tag/prototype-2026-11-14) ·
 [The build story](docs/build-story.md) ·
 [Report your build](https://github.com/yevgenb/pitclaw/issues/new?template=build_report.yml)

@@ -1,0 +1,141 @@
+:root {
+  --accent: #ff8748;
+  --ink: #141516;
+  --muted: #c4c3c0;
+  --rule: #37383a;
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color: #faf8f3;
+  background: var(--ink);
+}
+* { box-sizing: border-box }
+body, figure, h1, h2, h3, ol { margin: 0 }
+.wrap { width: min(1140px, 90%); margin: auto }
+header, nav, footer, .brand, .actions, .button {
+  display: flex;
+  align-items: center;
+}
+header, footer { justify-content: space-between; padding-block: 24px }
+header, .hero { border-bottom: 1px solid var(--rule) }
+nav { gap: clamp(1rem, 3vw, 2.5rem); font-size: .9rem }
+a { color: inherit; text-underline-offset: .26em }
+header a, .button, .link { text-decoration: none; font-weight: 600 }
+nav a:hover, .link:hover, footer a:hover { color: var(--accent) }
+:focus-visible { outline: 3px solid #6dcfcc; outline-offset: 5px }
+.brand { font-size: 1.35rem; line-height: 1.2; font-weight: 800; letter-spacing: -.055em }
+.brand img { margin-right: .46em }
+.brand span, em, .eyebrow, .link span { color: var(--accent); font-style: normal }
+.hero, .split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6%;
+  align-items: center;
+  padding-block: clamp(4rem, 7vw, 6rem);
+}
+.eyebrow {
+  font: 600 .77rem/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  margin: 0 0 1.25rem;
+}
+h1, h2 { line-height: 1.06; letter-spacing: -.035em; text-wrap: balance }
+h1 { font-size: clamp(2.45rem, 5.1vw, 3.95rem); font-weight: 760 }
+h2 { font-size: clamp(2rem, 3.75vw, 3rem) }
+h3 { font-size: 1.28rem; letter-spacing: -.025em; line-height: 1.3 }
+p { color: var(--muted); margin: 1.15rem 0 }
+.lead { font-size: clamp(1rem, 1.45vw, 1.16rem); max-width: 44ch; margin: 1.55rem 0 2rem }
+.actions { gap: 1.5rem; flex-wrap: wrap; font-size: .92rem }
+.button {
+  justify-content: space-between;
+  gap: 1.15rem;
+  color: #18120e;
+  background: var(--accent);
+  border-radius: 9px;
+  padding: .72rem 1.15rem;
+  font-weight: 700;
+}
+.button:hover { background: #ff9d69 }
+.button span, .link span { font-size: 1.2em }
+.link span { margin-left: .25em }
+figure img, .case { width: 100%; height: auto; display: block }
+figure { min-width: 0 }
+.hero figure { max-width: 550px; width: 100%; margin: auto }
+.device {
+  position: relative;
+  margin-inline: 1%;
+  padding: 11.2% 10.2%;
+  border-radius: 6% / 7.5%;
+  background: linear-gradient(145deg, #ff9842, #f36b22 55%, #d64b0b);
+  box-shadow: inset 0 2px 2px #ffbf77, inset 0 -2px 2px #ab3f0c,
+    0 6px #92360d, 0 9px 0 1px #262527, 0 15px 0 0 #09090a, 0 30px 45px -10px #000a;
+}
+.device img {
+  border-radius: 2.4% / 3.6%;
+  box-shadow: 0 0 0 5px #0e0e0f, 0 0 1px 7px #983e13, 0 2px 3px 7px #ffb462;
+}
+.device i {
+  width: 3.4%;
+  aspect-ratio: 1;
+  background: linear-gradient(135deg,#484340,#171717 65%);
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 -1px 2px 1px #923c12, 0 1px 2px 1px #ffac61;
+}
+.device i::after {
+  content: "";
+  position: absolute;
+  inset: 23%;
+  background: #0b0b0b;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+}
+.device i:nth-child(-n+2) { top: 4.8% }
+.device i:nth-child(n+3) { bottom: 4.8% }
+.device i:nth-child(odd) { left: 21% }
+.device i:nth-child(even) { right: 21% }
+figcaption { margin-top: .9rem; font-size: .84rem; text-align: center; color: #b6b6b6 }
+.hero figcaption { margin-top: 2.1rem }
+.switcher button {
+  font: inherit;
+  font-weight: 600;
+  padding: .55rem .9rem;
+  color: #bbb;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.switcher button:hover { color: white }
+.switcher button[aria-pressed="true"] { color: var(--accent); border-color: currentColor }
+#control { grid-template-columns: .85fr 1.15fr }
+.web { border: 1px solid #383b43; border-radius: 12px }
+#build { background: #f5f2e9; color: var(--ink) }
+#build .wrap { align-items: start; gap: 10%; grid-template-columns: .9fr 1.1fr }
+#build .eyebrow, li::before, #build a:hover { color: #a93f0c }
+#build p:not(.eyebrow) { color: #4e504f }
+.case { max-width: 420px; margin: 2rem auto 0 }
+ol { list-style: none; padding: 0; counter-reset: steps }
+li { padding-left: 3.1rem; position: relative }
+li::before { counter-increment: steps; content: counter(steps, decimal-leading-zero); font: bold 1rem/1.7 monospace; position: absolute; left: 0 }
+li + li { margin-top: 1.6rem; padding-top: 1.6rem; border-top: 1px solid #cecbc4 }
+li p { margin: .5rem 0 }
+li a, footer { font-size: .88rem }
+li a { font-weight: bold; margin-right: 1rem; display: inline-block }
+footer { gap: 1rem; flex-wrap: wrap }
+footer p { margin: 0 }
+@media (max-width: 880px) {
+  .hero, #control, #build .wrap { grid-template-columns: 1fr; gap: 2.75rem; padding-block: 3rem }
+  .wrap { width: min(90%, 590px) }
+  .hero { text-align: center }
+  h1 { font-size: clamp(2.2rem, 10.4vw, 3.95rem) }
+  .lead { margin-inline: auto }
+  .actions { justify-content: center }
+  header { padding-block: 1rem }
+}
+@media (max-width: 560px) {
+  nav a:first-child { display: none }
+  nav { gap: 1rem; font-size: .81rem }
+  .actions { gap: 1rem; font-size: .87rem }
+  .button { gap: .7rem; padding-inline: .9rem }
+  .eyebrow { font-size: .72rem }
+  li { padding-left: 2.3rem }
+  footer { padding-block: 2rem }
+}

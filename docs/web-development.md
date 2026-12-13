@@ -263,3 +263,17 @@ dashes on the dashboard. A short circuit produces `-1`, which the browser
 renders as `ERR`. Only shorts enter the probe error list. A missing pit
 reading still stops normal airflow control. A missing meat reading leaves
 its target intact so the probe can reconnect during the same session.
+
+## Public project page
+
+[Pit Claw on GitHub Pages](https://yevgenb.github.io/pitclaw/) introduces
+the hardware and links to the build instructions. GitHub Pages publishes
+`docs/` from `main`. The page uses static example readings and never connects
+to a controller. The live dashboard served by the device lives in
+`firmware/data/` and has its own build and authentication flow.
+
+To preview the public site, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs`
+from the repository root. Open `http://127.0.0.1:8000/` and try the three screen
+selectors. The [screenshot guide](../firmware/test/ui/README.md) covers the
+shared images. If the published URL changes, update the canonical link,
+sharing metadata, structured data and `docs/sitemap.xml` together.
