@@ -162,6 +162,18 @@ void WifiManager::update(bool otaInProgress) {
         return;
     }
 
+    // Let the station shut down without sleeping in the control loop. Manual
+    // disconnect and setup mode cancel this step through resetGateway().
+    if (_recovery == Recovery::RadioOff) {
+        if (uint32_t(now - _radioStoppedAt) < 1000) return;
+        _recovery = Recovery::VerifyingReconnect;
+        _lastConnectionCheckMs = _lastReconnectMs = now;
+        _reconnectIntervalMs = RECONNECT_BASE_MS;
+        WiFi.mode(WIFI_STA);
+        WiFi.begin();  // Use saved credentials and request a fresh IP.
+        return;
+    }
+
     // Station mode: periodic connection health check
     if (now - _lastConnectionCheckMs < CONNECTION_CHECK_MS) {
         return;
@@ -250,12 +262,13 @@ void WifiManager::resetGateway() {
     _gatewayAddress = 0;
     _gatewayState = GatewayState::Unknown;
     _misses = 0;
-    _cooldown = false;
+    _recovery = Recovery::Ready;
+    _radioCooldown = false;
 }
 
 void WifiManager::checkGateway(uint32_t now, bool otaInProgress) {
     constexpr uint8_t missLimit = 3;
-    constexpr uint32_t retryCooldownMs = 5 * 60 * 1000;
+    constexpr uint32_t radioCooldownMs = 5 * 60 * 1000;
     const uint32_t gateway = WiFi.gatewayIP();
     const uint32_t generation = _linkGeneration.load();
     const Probe result = _probe.load();
@@ -264,11 +277,11 @@ void WifiManager::checkGateway(uint32_t now, bool otaInProgress) {
     if (!sameLink) _misses = 0;
     if (_gatewayAddress != gateway && gateway) {
         _gatewayState = GatewayState::Unknown;
-        _cooldown = false;
+        _recovery = Recovery::Ready;
         _gatewayAddress = gateway;
     }
-    if (_cooldown && uint32_t(now - _lastGatewayReconnect) >= retryCooldownMs)
-        _cooldown = false;
+    if (_radioCooldown && uint32_t(now - _radioStoppedAt) >= radioCooldownMs)
+        _radioCooldown = false;
     if (!gateway || !uint32_t(WiFi.localIP())) {
         _probe.store(Probe::Idle);
         _misses = 0;
@@ -278,6 +291,7 @@ void WifiManager::checkGateway(uint32_t now, bool otaInProgress) {
         if (_gatewayState != GatewayState::Reachable)
             recordNetworkEvent(gatewayLost() ? WifiEventLog::GatewayRestored : WifiEventLog::GatewayVerified);
         _gatewayState = GatewayState::Reachable;
+        _recovery = Recovery::Ready;
         _misses = 0;
     } else if (sameLink && result == Probe::Miss && _misses < missLimit) {
         if (++_misses == missLimit) {
@@ -291,14 +305,33 @@ void WifiManager::checkGateway(uint32_t now, bool otaInProgress) {
         }
     }
     _probe.store(Probe::Idle);
-    if (result == Probe::Miss && gatewayLost() && _misses >= missLimit && !_cooldown && !otaInProgress) {
-        recordNetworkEvent(WifiEventLog::GatewayReconnect);
-        _lastGatewayReconnect = _lastReconnectMs = now;
-        _cooldown = true;
-        _misses = 0;
-        _connected = false;
-        WiFi.reconnect();
-        return;
+    if (sameLink && result == Probe::Miss && gatewayLost() && _misses >= missLimit && !otaInProgress) {
+        if (_recovery == Recovery::Ready) {
+            recordNetworkEvent(WifiEventLog::GatewayReconnect);
+            _recovery = Recovery::VerifyingReconnect;
+            _lastReconnectMs = now;
+            _misses = 0;
+            _connected = false;
+            WiFi.reconnect();
+            return;
+        }
+        // A new association and DHCP lease do not prove packets are flowing.
+        // Escalate only after three fresh misses on the reconnected link.
+        if (!_radioCooldown) {
+            recordNetworkEvent(WifiEventLog::GatewayRadioRestart);
+            _recovery = Recovery::RadioOff;
+            _radioStoppedAt = now;
+            _radioCooldown = true;
+            _misses = 0;
+            _connected = false;
+            if (_mdnsStarted) {
+                MDNS.end();
+                _mdnsStarted = false;
+            }
+            // Preserve the credentials even if the stale association refuses to disconnect.
+            if (!WiFi.disconnect(true)) WiFi.mode(WIFI_OFF);
+            return;
+        }
     }
     startGatewayProbe(gateway, generation);
 }
@@ -435,7 +468,9 @@ void WifiManager::attemptReconnect() {
 
     Serial.printf("[WIFI] Reconnecting (backoff: %lu ms)...\n", _reconnectIntervalMs);
 
-    WiFi.reconnect();
+    // reconnect() cannot re-enable a station that failed to start.
+    if (WiFi.getMode() & WIFI_STA) WiFi.reconnect();
+    else WiFi.begin();
 
     // Exponential backoff: double the interval, up to the max
     _reconnectIntervalMs = min(_reconnectIntervalMs * 2, RECONNECT_MAX_MS);

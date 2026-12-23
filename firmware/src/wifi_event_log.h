@@ -11,7 +11,8 @@ public:
     static constexpr const char* TemporaryPath = "/wifi-events.tmp";
     // Append only: these values are stored in LittleFS.
     enum Kind : uint8_t { Boot, Started, Stopped, Associated, Disconnected, GotIP, LostIP, AuthChanged,
-                          GatewayVerified, GatewayUnverified, GatewayLost, GatewayReconnect, GatewayRestored };
+                          GatewayVerified, GatewayUnverified, GatewayLost, GatewayReconnect, GatewayRestored,
+                          GatewayRadioRestart };
     struct Event {
         uint32_t timestamp = 0, uptimeMs = 0, boot = 0, freeHeap = 0, statusBits = 0;
         uint8_t ip[4] = {}, gateway[4] = {};
@@ -55,8 +56,9 @@ public:
     static const char* name(uint8_t kind) {
         static const char* names[] = {"boot", "station_started", "station_stopped", "associated",
             "disconnected", "got_ip", "lost_ip", "authentication_changed",
-            "gateway_verified", "gateway_unverified", "gateway_lost", "gateway_reconnect", "gateway_restored"};
-        return kind <= GatewayRestored ? names[kind] : "unknown";
+            "gateway_verified", "gateway_unverified", "gateway_lost", "gateway_reconnect", "gateway_restored",
+            "gateway_radio_restart"};
+        return kind <= GatewayRadioRestart ? names[kind] : "unknown";
     }
     template<class FileSystem> bool load(FileSystem& fs) {
         if (!fs.exists(Path)) return false;

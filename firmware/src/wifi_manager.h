@@ -103,8 +103,10 @@ private:
     std::atomic<uint32_t> _linkGeneration{0};
     uint32_t _probeGeneration = 0, _gatewayAddress = 0;
     uint8_t _misses = 0;
-    bool _cooldown = false;
-    uint32_t _lastGatewayReconnect = 0;
+    enum class Recovery { Ready, VerifyingReconnect, RadioOff };
+    Recovery _recovery = Recovery::Ready;
+    bool _radioCooldown = false;
+    uint32_t _radioStoppedAt = 0;
     void recordNetworkEvent(uint8_t kind, uint8_t reason = 0);
     WiFiManager   _wifiManager;
 #endif

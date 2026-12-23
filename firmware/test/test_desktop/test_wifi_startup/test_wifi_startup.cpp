@@ -132,9 +132,9 @@ void test_gateway_only_recovers_after_confirmed_loss_and_logs_a_real_reply() {
     probeResult(manager, false);
     TEST_ASSERT_EQUAL_UINT(2, WiFi.beginCount);
     checkInterval(manager); // Reassociation/IP alone do not clear the outage.
-    for (unsigned i = 0; i < 12; ++i) probeResult(manager, false);
+    for (unsigned i = 0; i < 2; ++i) probeResult(manager, false);
     TEST_ASSERT_TRUE(manager.gatewayLost());
-    TEST_ASSERT_EQUAL_UINT(2, WiFi.beginCount); // Five-minute cooldown.
+    TEST_ASSERT_EQUAL_UINT(2, WiFi.beginCount); // A timely reply avoids a radio restart.
     probeResult(manager, true);
     TEST_ASSERT_FALSE(manager.gatewayLost());
     auto image = manager.eventLogSnapshot();
@@ -145,6 +145,129 @@ void test_gateway_only_recovers_after_confirmed_loss_and_logs_a_real_reply() {
     WifiEventLog restored;
     TEST_ASSERT_TRUE(restored.load(LittleFS));
     TEST_ASSERT_EQUAL_UINT(1, countEvents(restored.snapshot(), WifiEventLog::GatewayRestored));
+}
+
+// After the first reconnect, the driver reported a good signal and got an IP,
+// but traffic did not resume until the station was stopped and started.
+static void reassociateWithoutTraffic(WifiManager& manager) {
+    WiFi.saved = WiFi.connectOnBegin = true;
+    WiFi.signal = -46;
+    manager.begin();
+    checkInterval(manager);
+    probeResult(manager, true);
+    WiFi.connectOnBegin = false;
+    for (unsigned i = 0; i < 3; ++i) probeResult(manager, false);
+    TEST_ASSERT_EQUAL_UINT32(2, WiFi.beginCount);
+    TEST_ASSERT_EQUAL_UINT32(0, countEvents(manager.eventLogSnapshot(), WifiEventLog::Stopped));
+    WiFi.emit(ARDUINO_EVENT_WIFI_STA_DISCONNECTED, 8);
+    fakeNow += 311; // Observed time from gateway_reconnect to got_ip.
+    WiFi.connected = WiFi.connectOnBegin = true;
+    WiFi.statusBits = 48;
+    WiFi.emit(ARDUINO_EVENT_WIFI_STA_CONNECTED);
+    WiFi.emit(ARDUINO_EVENT_WIFI_STA_GOT_IP);
+    manager.update();
+    fakeNow += 10000 - 311;
+    manager.update();
+    TEST_ASSERT_TRUE(manager.isConnected());
+    TEST_ASSERT_TRUE(manager.gatewayLost());
+    TEST_ASSERT_EQUAL(-46, manager.getRSSI());
+}
+
+void test_gateway_reassociation_without_traffic_cycles_station() {
+    WifiManager manager;
+    reassociateWithoutTraffic(manager);
+    probeResult(manager, false);
+    probeResult(manager, false);
+    TEST_ASSERT_EQUAL(WIFI_STA, WiFi.currentMode);
+    const auto before = fakeNow;
+    probeResult(manager, false);
+    TEST_ASSERT_EQUAL_UINT32(before + 10000, fakeNow); // No blocking wait.
+    TEST_ASSERT_EQUAL_UINT32(1, countEvents(manager.eventLogSnapshot(), WifiEventLog::Stopped));
+    TEST_ASSERT_EQUAL_UINT32(1, countEvents(manager.eventLogSnapshot(), WifiEventLog::GatewayRadioRestart));
+    TEST_ASSERT_EQUAL_STRING("gateway_radio_restart", WifiEventLog::name(WifiEventLog::GatewayRadioRestart));
+    TEST_ASSERT_EQUAL(0, WiFi.currentMode);
+    TEST_ASSERT_FALSE(manager.isConnected());
+    TEST_ASSERT_TRUE(manager.gatewayLost());
+    fakeNow += 999;
+    manager.update();
+    TEST_ASSERT_EQUAL(0, WiFi.currentMode);
+    ++fakeNow;
+    manager.update();
+    TEST_ASSERT_EQUAL(WIFI_STA, WiFi.currentMode);
+    TEST_ASSERT_TRUE(WiFi.saved);
+    TEST_ASSERT_EQUAL_UINT32(3, WiFi.beginCount);
+    checkInterval(manager);
+    TEST_ASSERT_TRUE(manager.gatewayLost());
+    probeResult(manager, true);
+    TEST_ASSERT_FALSE(manager.gatewayLost());
+    TEST_ASSERT_EQUAL_UINT32(1, countEvents(manager.eventLogSnapshot(), WifiEventLog::GatewayRestored));
+    TEST_ASSERT_EQUAL_UINT32(0, portalStarts);
+}
+
+void test_radio_restart_defers_during_ota_and_limits_retries_across_wrap() {
+    fakeNow = UINT32_MAX - 120000;
+    WifiManager manager;
+    reassociateWithoutTraffic(manager);
+    for (unsigned i = 0; i < 5; ++i) probeResult(manager, false, true);
+    TEST_ASSERT_EQUAL_UINT32(0, countEvents(manager.eventLogSnapshot(), WifiEventLog::Stopped));
+    probeResult(manager, false);
+    TEST_ASSERT_EQUAL(WIFI_OFF, WiFi.currentMode);
+    const uint32_t stoppedAt = fakeNow;
+    fakeNow += 1000;
+    manager.update();
+    checkInterval(manager);
+    for (unsigned i = 0; i < 28; ++i) probeResult(manager, false);
+    TEST_ASSERT_EQUAL_UINT32(291000, uint32_t(fakeNow - stoppedAt));
+    TEST_ASSERT_EQUAL_UINT32(1, countEvents(manager.eventLogSnapshot(), WifiEventLog::Stopped));
+    TEST_ASSERT_EQUAL(WIFI_STA, WiFi.currentMode);
+    probeResult(manager, false);
+    TEST_ASSERT_EQUAL_UINT32(2, countEvents(manager.eventLogSnapshot(), WifiEventLog::Stopped));
+    TEST_ASSERT_EQUAL(WIFI_OFF, WiFi.currentMode);
+}
+
+void test_manual_disconnect_or_setup_cancels_pending_radio_restart() {
+    for (bool setup : {false, true}) {
+        setUp();
+        WifiManager manager;
+        reassociateWithoutTraffic(manager);
+        for (unsigned i = 0; i < 3; ++i) probeResult(manager, false);
+        TEST_ASSERT_EQUAL(WIFI_OFF, WiFi.currentMode);
+        if (setup) manager.startAP();
+        else manager.disconnect();
+        fakeNow += 600000;
+        manager.update();
+        TEST_ASSERT_EQUAL_UINT32(2, WiFi.beginCount);
+        TEST_ASSERT_FALSE(manager.isConnected());
+        TEST_ASSERT_EQUAL(setup, manager.isAPMode());
+        TEST_ASSERT_FALSE(manager.gatewayLost());
+    }
+}
+
+void test_failed_radio_start_retries_and_new_outage_can_soft_reconnect() {
+    WifiManager manager;
+    reassociateWithoutTraffic(manager);
+    WiFi.refuseDisconnect = true;
+    for (unsigned i = 0; i < 3; ++i) probeResult(manager, false);
+    TEST_ASSERT_EQUAL(WIFI_OFF, WiFi.currentMode);
+    WiFi.refuseDisconnect = false;
+    WiFi.failStart = true;
+    fakeNow += 1000;
+    manager.update();
+    TEST_ASSERT_EQUAL(WIFI_OFF, WiFi.currentMode);
+    WiFi.failStart = false;
+    checkInterval(manager);
+    checkInterval(manager);
+    probeResult(manager, true);
+    TEST_ASSERT_FALSE(manager.gatewayLost());
+    TEST_ASSERT_EQUAL_UINT32(3, WiFi.beginCount);
+    for (unsigned i = 0; i < 3; ++i) probeResult(manager, false);
+    TEST_ASSERT_TRUE(manager.gatewayLost());
+    TEST_ASSERT_EQUAL_UINT32(4, WiFi.beginCount);
+    checkInterval(manager);
+    for (unsigned i = 0; i < 4; ++i) probeResult(manager, false);
+    TEST_ASSERT_EQUAL_UINT32(1, countEvents(manager.eventLogSnapshot(), WifiEventLog::Stopped));
+    probeResult(manager, true);
+    TEST_ASSERT_EQUAL_UINT32(2, countEvents(manager.eventLogSnapshot(), WifiEventLog::GatewayRestored));
 }
 
 void test_gateway_ignores_old_results_and_unavailable_probes() {
@@ -294,6 +417,10 @@ int main() {
     RUN_TEST(test_time_sync_on_saved_explicit_and_reconnected_networks);
     RUN_TEST(test_manual_reconnect_restores_radio_after_disconnect);
     RUN_TEST(test_gateway_only_recovers_after_confirmed_loss_and_logs_a_real_reply);
+    RUN_TEST(test_gateway_reassociation_without_traffic_cycles_station);
+    RUN_TEST(test_radio_restart_defers_during_ota_and_limits_retries_across_wrap);
+    RUN_TEST(test_manual_disconnect_or_setup_cancels_pending_radio_restart);
+    RUN_TEST(test_failed_radio_start_retries_and_new_outage_can_soft_reconnect);
     RUN_TEST(test_gateway_ignores_old_results_and_unavailable_probes);
     RUN_TEST(test_gateway_long_outage_recovers_with_saved_credentials);
     RUN_TEST(test_disconnect_log_captures_stale_connected_flag_and_last_signal);

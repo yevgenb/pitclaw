@@ -281,7 +281,7 @@ On first power-on (or after factory reset), the touchscreen walks the user throu
 - **QR code on screen**: In AP mode, touchscreen displays a QR code encoding a WiFi network config (`WIFI:T:WPA;S:BBQ-Setup;P:bbqsetup;;`). Scanning connects the phone to the AP automatically, then captive portal opens.
 - **mDNS**: After joining home network, device registers `bbq.local`. Access web UI at `http://bbq.local`.
 - **Auto-reconnect**: If Wi-Fi drops, device retries in background. Touchscreen UI remains fully functional — Wi-Fi is a convenience layer, not a dependency.
-- **Gateway checks**: A background ping checks the station gateway every 10 seconds. After the first reply, three consecutive misses mark it unreachable and trigger station reconnect, with a five-minute cooldown. The 32-event log includes loss, recovery attempts and verified restoration. Its 1,040-byte checkpoint is saved when changed at most once per minute. Download it from Settings → Diagnostics.
+- **Gateway checks**: A background ping checks the station gateway every 10 seconds. After the first reply, three consecutive misses mark it unreachable and trigger station reconnect. Three fresh misses after reconnect trigger a one-second Wi-Fi radio cycle, limited to once per five minutes. Only a gateway reply confirms recovery. The 32-event log includes loss, recovery attempts and verified restoration. Its 1,040-byte checkpoint is saved when changed at most once per minute. Download it from Settings → Diagnostics.
 - **Fallback AP**: If stored Wi-Fi credentials fail 3 times on boot, device falls back to AP mode for reconfiguration.
 
 ### OTA Firmware Updates

@@ -53,7 +53,7 @@ Ember Dial. The November prototype download predates this interface.
 
 | Area | State |
 | --- | --- |
-| Firmware | Reports **0.2.0-gateway.1**, web UI build **7**. Includes gateway recovery and nonblocking probe sampling. |
+| Firmware | Reports **0.2.0-gateway.2**, web UI build **7**. Includes gateway recovery and nonblocking probe sampling. |
 | Touchscreen | Swipe between Settings, Home and Cook history. Edit targets, pause airflow and calibrate the damper without Wi-Fi or a web login. |
 | Web interface | Live temperatures, history and predictions, CSV export, shared-password authentication, lid controls, Wi-Fi log download and manual firmware OTA. Supports an Nginx path prefix. |
 | Carrier PCB | **Rev B-T2F0-A5807-S4** routed prototype. Recorded KiCad ERC, DRC, schematic parity, and unconnected-item checks pass. A reviewed bare-board fabrication package is available; physical qualification remains. |
@@ -112,8 +112,10 @@ pages and above an open editor.
 - **Configuration:** persistent probe/touch calibration, damper endpoints, fan
   mode, web authentication and Wi-Fi reconnect.
 - **Wi-Fi recovery:** after a router has answered a ping, three consecutive misses
-  trigger a Wi-Fi reconnect. Settings shows **Router unreachable** during the
-  outage. Download the last 32 Wi-Fi and gateway events under **Settings → Diagnostics**.
+  trigger a Wi-Fi reconnect. If three more checks fail after reconnecting,
+  the controller restarts the Wi-Fi radio using the saved network. Settings shows
+  **Router unreachable** until the router replies. Download the last 32 Wi-Fi
+  and gateway events under **Settings → Diagnostics**.
 
 ## Web interface
 

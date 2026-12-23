@@ -114,8 +114,17 @@ waits up to one second for the reply while the control loop continues.
 | `gateway_verified` | The gateway answered and automatic gateway recovery is armed. |
 | `gateway_unverified` | The first three checks received no reply. Checks continue. Routers that filter all pings can still serve the dashboard. |
 | `gateway_lost` | Three consecutive checks missed after an earlier reply. Settings shows **Router unreachable**. |
-| `gateway_reconnect` | The controller requested a station reconnect with its saved credentials. Further gateway-triggered attempts have a five-minute cooldown. Active OTA uploads defer this action. |
+| `gateway_reconnect` | The controller requested a station reconnect using its saved credentials. It keeps checking for a gateway reply. |
+| `gateway_radio_restart` | Three more checks failed after reassociation. The controller turns Wi-Fi off for one second, then starts the station using its saved credentials. |
 | `gateway_restored` | The gateway answered again after a confirmed loss. |
+
+Getting an IP alone does not confirm recovery. When reassociation is fast,
+the first fresh probe starts on the next 10-second check. The third failed
+result arrives about 40 seconds after the initial reconnect request.
+Automatic radio restarts are limited to one every five minutes. A new loss
+after verified recovery can still trigger an ordinary reconnect in that
+interval. Active firmware uploads defer both gateway recovery steps. A
+manual disconnect or setup request cancels a pending radio restart.
 
 If the station loses its Wi-Fi association, it retries with increasing delays
 up to one minute until the router returns. Manual Disconnect leaves the radio

@@ -2,6 +2,7 @@
 #include "Arduino.h"
 #include <cstdio>
 #include <functional>
+constexpr int WIFI_OFF = 0;
 constexpr int WIFI_STA = 1;
 constexpr int WL_CONNECTED = 3;
 struct FakeAddress {
@@ -20,6 +21,8 @@ struct FakeWiFi {
     bool saved = false;
     bool connected = false;
     bool connectOnBegin = false;
+    bool refuseDisconnect = false;
+    bool failStart = false;
     unsigned beginCount = 0;
     int currentMode = 0;
     unsigned statusBits = 0;
@@ -33,14 +36,30 @@ struct FakeWiFi {
     }
     unsigned getStatusBits() const { return statusBits; }
     void setHostname(const char*) {}
-    void mode(int mode) { if (currentMode != mode) { currentMode = mode; emit(ARDUINO_EVENT_WIFI_STA_START); } }
-    void begin() { ++beginCount; connected = connectOnBegin; statusBits = connected ? 48 : 0;
+    int getMode() const { return currentMode; }
+    void mode(int mode) {
+        if (currentMode == mode || (failStart && mode == WIFI_STA)) return;
+        currentMode = mode;
+        if (mode == WIFI_OFF) {
+            connected = false;
+            statusBits = 0;
+            emit(ARDUINO_EVENT_WIFI_STA_STOP);
+        } else emit(ARDUINO_EVENT_WIFI_STA_START);
+    }
+    void begin() {
+        mode(WIFI_STA);
+        if (currentMode != WIFI_STA) return;
+        ++beginCount; connected = connectOnBegin; statusBits = connected ? 48 : 0;
         if (connected) { emit(ARDUINO_EVENT_WIFI_STA_CONNECTED); emit(ARDUINO_EVENT_WIFI_STA_GOT_IP); } }
     void begin(const char*, const char*) { begin(); }
     int status() const { return connected ? WL_CONNECTED : 0; }
-    void disconnect(bool radioOff = false) { const bool wasConnected = connected; connected = false; statusBits = 0;
+    bool disconnect(bool radioOff = false) {
+        if (refuseDisconnect) return false;
+        const bool wasConnected = connected; connected = false; statusBits = 0;
         if (wasConnected) emit(ARDUINO_EVENT_WIFI_STA_DISCONNECTED,8);
-        if (radioOff) { currentMode = 0; emit(ARDUINO_EVENT_WIFI_STA_STOP); } }
+        if (radioOff) mode(WIFI_OFF);
+        return true;
+    }
     void reconnect() { if (currentMode & WIFI_STA) begin(); }
     FakeAddress localIP() const { return {}; }
     FakeAddress softAPIP() const { return {}; }
